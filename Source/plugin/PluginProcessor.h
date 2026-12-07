@@ -6,6 +6,7 @@
 #include "engine/Presets.h"
 #include "engine/Loudness.h"
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <map>
 
 class Processor : public juce::AudioProcessor, private juce::Timer {
 public:
@@ -46,6 +47,9 @@ public:
     lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
     void commit(int i);
     void applyKickPreset(int i);
+    lbx::KickParams currentKick() const;            // the kick as its knobs are now (the screen's pictures)
+    lbx::DrumParams currentDrum(int d) const;       // 0 snare, 1 hat, 2 clap
+    float param(const char* id) const { return params.getRawParameterValue(id)->load(); }
     int breakCount() const { return (int)list.size(); }
     const lbx::Break* breakAt(int i) const { return i >= 0 && i < (int)list.size() ? list[(size_t)i] : nullptr; }
     int breakIndex() const;
@@ -86,5 +90,6 @@ private:
             *k_xsub, *k_eql, *k_eqm, *k_eqmhz, *k_eqh, *k_level, *k_body, *k_smp, *k_smptune, *d[3][4], *b_index, *b_level,
             *b_pitch, *b_filter, *b_keep, *duck, *swing, *m_kick, *m_drums, *master, *tempo, *daw;
     } raw{};
+    std::map<std::string, std::atomic<float>*> more;   // (the later ones; looked up by a short key: no allocation)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };

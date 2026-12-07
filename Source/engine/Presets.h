@@ -10,19 +10,34 @@ namespace lbx {
 struct KickPreset { const char* name; KickParams p; };
 
 inline const KickPreset* kickPresets(int& n) {
-    static const KickPreset K[] = {
-        // name        tune  drop dropMs decay click punch drive disto type     tone  xfreq eqL  eqM  eqH  midHz level
-        {"FLEXOR 12", {42.0f, 20.0f, 170.0f, 1300.0f, 0.25f, 0.45f, 0.25f, 0.16f, DT_RECT, 0.55f, 40.0f, 6.0f, 5.0f, 2.0f, 340.0f, 0.8f}},
-        {"TERROR",    {44.0f, 30.0f, 90.0f, 1100.0f, 0.35f, 0.5f, 0.55f, 0.45f, DT_RECT, 0.6f, 45.0f, 4.0f, 3.0f, 0.0f, 380.0f, 0.8f}},
-        {"SPINE",     {46.0f, 34.0f, 70.0f, 900.0f, 0.4f, 0.55f, 0.6f, 0.5f, DT_RECT, 0.5f, 0.0f, 3.0f, 2.0f, 0.0f, 400.0f, 0.8f}},
-        {"GABBER",    {50.0f, 36.0f, 55.0f, 600.0f, 0.45f, 0.6f, 0.7f, 0.6f, DT_TANH, 0.65f, 0.0f, 2.0f, 4.0f, 1.0f, 500.0f, 0.78f}},
-        {"909",       {50.0f, 24.0f, 40.0f, 450.0f, 0.5f, 0.5f, 0.05f, 0.05f, DT_TANH, 0.8f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 0.85f}},
-        {"ROTTERDAM", {48.0f, 40.0f, 50.0f, 800.0f, 0.35f, 0.65f, 0.8f, 0.7f, DT_CLIP, 0.55f, 0.0f, 3.0f, 3.0f, 0.0f, 450.0f, 0.75f}},
-        {"FOLD",      {44.0f, 30.0f, 80.0f, 1000.0f, 0.3f, 0.5f, 0.5f, 0.55f, DT_FOLD, 0.5f, 45.0f, 2.0f, 4.0f, 0.0f, 360.0f, 0.78f}},
-        {"DOOM",      {38.0f, 18.0f, 200.0f, 2200.0f, 0.15f, 0.35f, 0.4f, 0.3f, DT_TUBE, 0.4f, 40.0f, 5.0f, 2.0f, -2.0f, 300.0f, 0.82f}},
+    // each set field by field (KickParams grows: never by position)
+    auto K = [](float tune, float drop, float dropMs, float decay, float click, float punch, float drive, float disto, int type,
+                float tone, float xfreq, float eqL, float eqM, float eqH, float midHz, float level) {
+        KickParams p;
+        p.tune = tune; p.drop = drop; p.dropMs = dropMs; p.decayMs = decay; p.click = click; p.punch = punch;
+        p.drive = drive; p.disto = disto; p.type = type; p.tone = tone; p.xfreq = xfreq;
+        p.eqLow = eqL; p.eqMid = eqM; p.eqHigh = eqH; p.eqMidHz = midHz; p.level = level;
+        return p;
     };
-    n = (int)(sizeof K / sizeof K[0]);
-    return K;
+    static KickPreset P[8];
+    static bool made = false;
+    if (!made) {
+        made = true;
+        // FLEXOR 12 (his notes): a wide low boost and a narrow resonant mid into a moderate drive; the KICK EQ lifting
+        // low, mid (1.7 kHz) and high a few dB
+        KickParams f12 = K(42, 20, 170, 1300, 0.25f, 0.45f, 0.25f, 0.16f, DT_RECT, 0.55f, 40, 6, 5, 2, 340, 0.8f);
+        f12.eqLowQ = 0.2f; f12.eqMidQ = 8.0f; f12.postLow = 3; f12.postMid = 2; f12.postMidHz = 1700; f12.postHigh = 2;
+        P[0] = {"FLEXOR 12", f12};
+        P[1] = {"TERROR", K(44, 30, 90, 1100, 0.35f, 0.5f, 0.55f, 0.45f, DT_RECT, 0.6f, 45, 4, 3, 0, 380, 0.8f)};
+        P[2] = {"SPINE", K(46, 34, 70, 900, 0.4f, 0.55f, 0.6f, 0.5f, DT_RECT, 0.5f, 0, 3, 2, 0, 400, 0.8f)};
+        P[3] = {"GABBER", K(50, 36, 55, 600, 0.45f, 0.6f, 0.7f, 0.6f, DT_TANH, 0.65f, 0, 2, 4, 1, 500, 0.78f)};
+        P[4] = {"909", K(50, 24, 40, 450, 0.5f, 0.5f, 0.05f, 0.05f, DT_TANH, 0.8f, 0, 0, 0, 0, 400, 0.85f)};
+        P[5] = {"ROTTERDAM", K(48, 40, 50, 800, 0.35f, 0.65f, 0.8f, 0.7f, DT_CLIP, 0.55f, 0, 3, 3, 0, 450, 0.75f)};
+        P[6] = {"FOLD", K(44, 30, 80, 1000, 0.3f, 0.5f, 0.5f, 0.55f, DT_FOLD, 0.5f, 45, 2, 4, 0, 360, 0.78f)};
+        P[7] = {"DOOM", K(38, 18, 200, 2200, 0.15f, 0.35f, 0.4f, 0.3f, DT_TUBE, 0.4f, 40, 5, 2, -2, 300, 0.82f)};
+    }
+    n = 8;
+    return P;
 }
 
 // a lane from a string, its length the string's:

@@ -33,7 +33,7 @@ juce_add_binary_data(LbxAssets SOURCES
     Resources/loaflord_face.png Resources/loaflord_title.png
     Resources/breaks/index.txt Resources/breaks/b0.wav Resources/breaks/b1.wav Resources/breaks/b2.wav
     Resources/breaks/b3.wav Resources/breaks/b4.wav Resources/breaks/b5.wav)
-target_sources(LoafBreakerX PRIVATE Source/plugin/PluginProcessor.cpp Source/plugin/PluginEditor.cpp)
+target_sources(LoafBreakerX PRIVATE Source/plugin/PluginProcessor.cpp Source/plugin/PluginEditor.cpp Source/plugin/Panels.cpp)
 target_include_directories(LoafBreakerX PRIVATE Source)
 target_compile_definitions(LoafBreakerX PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)

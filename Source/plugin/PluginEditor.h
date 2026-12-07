@@ -5,6 +5,7 @@
 // 1280 x 830 and scaled as the window is.
 #pragma once
 #include "PluginProcessor.h"
+#include <map>
 
 namespace th {
 const juce::Colour bg{0xff090909}, panel{0xff111111}, panel2{0xff191919}, line{0xff2c2b29}, ink{0xffe8e3d8},
@@ -113,6 +114,19 @@ private:
     bool down = false;
 };
 
+// a small button that opens a window (PRE EQ, CROSS ...): lit while it is open
+class Chip : public juce::Component {
+public:
+    juce::String text;
+    juce::Colour col = th::ink;
+    std::function<void()> onClick;
+    std::function<bool()> lit;
+    void paint(juce::Graphics&) override;
+    void mouseUp(const juce::MouseEvent& e) override { if (getLocalBounds().contains(e.getPosition()) && onClick) onClick(); }
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+};
+
 // MIDI >: the pattern as a clip, dragged out into the DAW; a click: its length, or SAVE AS
 class MidiChip : public juce::Component {
 public:
@@ -142,6 +156,9 @@ public:
     void fileDragEnter(const juce::StringArray&, int, int) override { dragging = true; repaint(); }
     void fileDragExit(const juce::StringArray&) override { dragging = false; repaint(); }
     void editPattern(int i);   // (the pictures: tests/shots.cpp)
+    void openPanel(const juce::String& id);   // a floating window: opened, or closed if it was
+    bool panelOpen(const juce::String& id) const { return floats.count(id) > 0; }
+    juce::Component* panel(const juce::String& id) { auto it = floats.find(id); return it == floats.end() ? nullptr : it->second.get(); }
 private:
     void timerCallback() override;
     void say(const juce::String& s) { status = s; statusT = juce::Time::getMillisecondCounter(); repaint(); }
@@ -170,6 +187,10 @@ private:
     juce::String status;
     juce::uint32 statusT = 0;
     juce::Rectangle<int> tabs[lbx::kPatterns], drumName[3], kickName, meter, loudBox;
+    juce::OwnedArray<Chip> chips;
+    std::map<juce::String, std::unique_ptr<juce::Component>> floats;
+    std::unique_ptr<juce::Component> kickMini;   // the kick drawn small (Panels.h's KickPreview)
+    Chip* chip(const juce::String& id, const juce::String& text, juce::Colour c);
 };
 
 // a step's settings, as a right click opens them (also for the pictures)

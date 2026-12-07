@@ -235,6 +235,21 @@ int main(int argc, char** argv) {
     play(*p, head, 60, fs, blk);
     std::unique_ptr<AudioProcessorEditor> ed(p->createEditor());
     ed->setSize(Editor::W, Editor::H);
+    // every floating window opens over the editor, inside it, and closes
+    if (auto* e = dynamic_cast<Editor*>(ed.get())) {
+        int opened = 0;
+        for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "clap"}) {
+            e->content().openPanel(id);
+            auto* c = e->content().panel(id);
+            if (c && e->content().getLocalBounds().contains(c->getBounds())) ++opened;
+            else std::printf("FAIL: the window %s %s\n", id, c ? "is outside the editor" : "didn't open");
+            if (c) { Image tmpImg = c->createComponentSnapshot(c->getLocalBounds()); ignoreUnused(tmpImg); }
+            e->content().openPanel(id);
+            if (e->content().panel(id)) std::printf("FAIL: the window %s didn't close\n", id);
+        }
+        std::printf("floating windows: %d of 11 opened, drawn and closed\n", opened);
+        if (opened != 11) ++fails;
+    }
     if (auto* m = dynamic_cast<Editor*>(ed.get())) ignoreUnused(m);
     Image img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     File f = File::getCurrentWorkingDirectory().getChildFile(out);

@@ -19,6 +19,8 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         auto txt = [u, dec, lo, hi](float x, int) {
             if (u.isEmpty()) return lo < 0 ? String(x > 0.005f ? "+" : "") + String(roundToInt(x * 100)) : String(roundToInt(x * 100)) + " %";
             if (u == "Hz" && lo <= 0 && x < 30) return String("OFF");
+            if (u == "Q") return "Q " + String(x, x < 1 ? 2 : 1);
+            if (u == "ms" && x < 10) return String(x, 1) + " ms";
             String s = dec ? String(x, dec) : String(roundToInt(x));
             if ((u == "dB" || u == "st") && x > 0.04f) s = "+" + s;
             return s + " " + u;
@@ -45,6 +47,20 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     f("k_eqmhz", "Kick Pre Mid Freq", 150.0f, 2000.0f, 340.0f, 500.0f, "Hz");
     f("k_eqh", "Kick Pre High", -12.0f, 12.0f, 2.0f, 1.0f, "dB");
     pct("k_level", "Kick Level", 0.8f);
+    f("k_eqlhz", "Kick Pre Low Freq", 30.0f, 400.0f, 90.0f, 100.0f, "Hz");
+    f("k_eqlq", "Kick Pre Low Q", 0.2f, 8.0f, 0.2f, 1.0f, "Q");
+    f("k_eqmq", "Kick Pre Mid Q", 0.2f, 12.0f, 8.0f, 1.5f, "Q");
+    f("k_eqhhz", "Kick Pre High Freq", 800.0f, 12000.0f, 3000.0f, 3000.0f, "Hz");
+    f("k_eqhq", "Kick Pre High Q", 0.2f, 8.0f, 0.7f, 1.0f, "Q");
+    f("k_pl", "Kick EQ Low", -12.0f, 12.0f, 3.0f, 1.0f, "dB");
+    f("k_plhz", "Kick EQ Low Freq", 20.0f, 300.0f, 80.0f, 80.0f, "Hz");
+    f("k_pm", "Kick EQ Mid", -12.0f, 12.0f, 2.0f, 1.0f, "dB");
+    f("k_pmhz", "Kick EQ Mid Freq", 200.0f, 8000.0f, 1700.0f, 1500.0f, "Hz");
+    f("k_pmq", "Kick EQ Mid Q", 0.3f, 8.0f, 1.0f, 1.0f, "Q");
+    f("k_ph", "Kick EQ High", -12.0f, 12.0f, 2.0f, 1.0f, "dB");
+    f("k_phhz", "Kick EQ High Freq", 2000.0f, 16000.0f, 6000.0f, 6000.0f, "Hz");
+    f("k_attack", "Kick Attack", 0.1f, 10.0f, 0.6f, 1.5f, "ms");
+    f("k_clickhz", "Kick Click Tone", 800.0f, 8000.0f, 2800.0f, 2800.0f, "Hz");
     pct("k_body", "Kick Body", 1.0f);
     pct("k_smp", "Kick Sample", 1.0f);
     f("k_smptune", "Kick Sample Tune", -12.0f, 12.0f, 0.0f, 1.0f, "st");
@@ -70,6 +86,12 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("m_drums", "Drums Mix", 0.7f);
     pct("master", "Master", 0.8f);
     f("tempo", "Tempo", 60.0f, 300.0f, 170.0f, 1.0f, "BPM");
+    f("duck_rel", "Duck Release", 10.0f, 500.0f, 70.0f, 100.0f, "ms");
+    pct("b_reso", "Break Filter Reso", 0.2f);
+    pct("x_amt", "Cross Amount", 0.0f);
+    f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
+    f("x_ret", "Cross Return", 2.0f, 200.0f, 40.0f, 40.0f, "ms");
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"x_on", 1}, "Cross On", StringArray{"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"daw", 1}, "DAW Mode", StringArray{"OFF", "CLIP GATE", "MIDI ONLY"}, 0));
     return {v.begin(), v.end()};
 }
@@ -105,6 +127,9 @@ Processor::Processor()
     raw.k_click = g("k_click"); raw.k_punch = g("k_punch"); raw.k_drive = g("k_drive"); raw.k_disto = g("k_disto");
     raw.k_type = g("k_type"); raw.k_tone = g("k_tone"); raw.k_xsub = g("k_xsub"); raw.k_eql = g("k_eql");
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
+    for (auto id : {"k_eqlhz", "k_eqlq", "k_eqmq", "k_eqhhz", "k_eqhq", "k_pl", "k_plhz", "k_pm", "k_pmhz", "k_pmq", "k_ph", "k_phhz",
+                    "k_attack", "k_clickhz", "duck_rel", "b_reso", "x_amt", "x_len", "x_ret", "x_on"})
+        more[id] = g(id);
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
@@ -163,6 +188,10 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     float xs = v(raw.k_xsub); k.xfreq = xs < 30.0f ? 0.0f : xs;
     k.eqLow = v(raw.k_eql); k.eqMid = v(raw.k_eqm); k.eqMidHz = v(raw.k_eqmhz); k.eqHigh = v(raw.k_eqh); k.level = v(raw.k_level);
     k.body = v(raw.k_body); k.smpLevel = v(raw.k_smp); k.smpTune = v(raw.k_smptune);
+    auto mv = [&](const char* id) { return v(more.at(id)); };
+    k.eqLowHz = mv("k_eqlhz"); k.eqLowQ = mv("k_eqlq"); k.eqMidQ = mv("k_eqmq"); k.eqHighHz = mv("k_eqhhz"); k.eqHighQ = mv("k_eqhq");
+    k.postLow = mv("k_pl"); k.postLowHz = mv("k_plhz"); k.postMid = mv("k_pm"); k.postMidHz = mv("k_pmhz"); k.postMidQ = mv("k_pmq");
+    k.postHigh = mv("k_ph"); k.postHighHz = mv("k_phhz"); k.attackMs = mv("k_attack"); k.clickHz = mv("k_clickhz");
     engine.setKick(k);
     for (int d = 0; d < 3; ++d) {
         lbx::DrumParams dp;
@@ -173,6 +202,8 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.kick = v(raw.m_kick); m.drums = v(raw.m_drums); m.brk = v(raw.b_level); m.master = v(raw.master);
     m.brkPitch = v(raw.b_pitch); m.brkFilter = v(raw.b_filter); m.duck = v(raw.duck); m.swing = v(raw.swing); m.tempo = v(raw.tempo);
     m.brkKeep = v(raw.b_keep) > 0.5f;
+    m.duckRelMs = mv("duck_rel"); m.brkReso = mv("b_reso");
+    m.crossAmt = mv("x_amt"); m.crossLen = mv("x_len"); m.crossRet = mv("x_ret"); m.crossOn = (int)mv("x_on");
     engine.setMix(m);
     // the break (b_index may be automated: the slots are the audio thread's own view of the list)
     int bi = jlimit(0, (int)slots.size() - 1, (int)v(raw.b_index));
@@ -320,6 +351,28 @@ bool Processor::loadPreset(const File& f) {
     return true;
 }
 
+lbx::KickParams Processor::currentKick() const {
+    lbx::KickParams k;
+    auto v = [this](const char* id) { return params.getRawParameterValue(id)->load(); };
+    k.tune = v("k_tune"); k.drop = v("k_drop"); k.dropMs = v("k_dropms"); k.decayMs = v("k_decay"); k.click = v("k_click");
+    k.punch = v("k_punch"); k.drive = v("k_drive"); k.disto = v("k_disto"); k.type = (int)v("k_type"); k.tone = v("k_tone");
+    float xs = v("k_xsub"); k.xfreq = xs < 30.0f ? 0.0f : xs;
+    k.eqLow = v("k_eql"); k.eqMid = v("k_eqm"); k.eqMidHz = v("k_eqmhz"); k.eqHigh = v("k_eqh"); k.level = v("k_level");
+    k.body = v("k_body"); k.smpLevel = v("k_smp"); k.smpTune = v("k_smptune");
+    k.eqLowHz = v("k_eqlhz"); k.eqLowQ = v("k_eqlq"); k.eqMidQ = v("k_eqmq"); k.eqHighHz = v("k_eqhhz"); k.eqHighQ = v("k_eqhq");
+    k.postLow = v("k_pl"); k.postLowHz = v("k_plhz"); k.postMid = v("k_pm"); k.postMidHz = v("k_pmhz"); k.postMidQ = v("k_pmq");
+    k.postHigh = v("k_ph"); k.postHighHz = v("k_phhz"); k.attackMs = v("k_attack"); k.clickHz = v("k_clickhz");
+    return k;
+}
+lbx::DrumParams Processor::currentDrum(int d) const {
+    static const char* N[3] = {"s", "h", "c"};
+    String id(N[jlimit(0, 2, d)]);
+    lbx::DrumParams p;
+    p.level = params.getRawParameterValue(id + "_level")->load(); p.tune = params.getRawParameterValue(id + "_tune")->load();
+    p.decay = params.getRawParameterValue(id + "_decay")->load(); p.tone = params.getRawParameterValue(id + "_tone")->load();
+    return p;
+}
+
 void Processor::applyKickPreset(int i) {
     int nk;
     const lbx::KickPreset* K = lbx::kickPresets(nk);
@@ -332,6 +385,9 @@ void Processor::applyKickPreset(int i) {
     set("k_click", k.click); set("k_punch", k.punch); set("k_drive", k.drive); set("k_disto", k.disto);
     set("k_type", (float)k.type); set("k_tone", k.tone); set("k_xsub", k.xfreq);
     set("k_eql", k.eqLow); set("k_eqm", k.eqMid); set("k_eqmhz", k.eqMidHz); set("k_eqh", k.eqHigh); set("k_level", k.level);
+    set("k_eqlhz", k.eqLowHz); set("k_eqlq", k.eqLowQ); set("k_eqmq", k.eqMidQ); set("k_eqhhz", k.eqHighHz); set("k_eqhq", k.eqHighQ);
+    set("k_pl", k.postLow); set("k_plhz", k.postLowHz); set("k_pm", k.postMid); set("k_pmhz", k.postMidHz); set("k_pmq", k.postMidQ);
+    set("k_ph", k.postHigh); set("k_phhz", k.postHighHz); set("k_attack", k.attackMs); set("k_clickhz", k.clickHz);
 }
 
 // ---- imports ----

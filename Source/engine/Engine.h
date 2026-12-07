@@ -99,7 +99,15 @@ struct MixParams {
     float swing = 0;         // 0..1 (an odd 16th late by up to a third of one)
     float tempo = 170;       // the tempo when the host doesn't give one
     bool brkKeep = false;    // KEEP PITCH: the break's slices at their own speed whatever the tempo
+    float duckRelMs = 70;    // how fast the break comes back after a kick
+    float brkReso = 0.2f;    // the DJ filter's resonance, 0..1
+    // CROSS: a kick landing with a snare gives way to it (its attack lowered, its tail kept), as the FM-1's
+    float crossAmt = 0;      // 0..1 how far it goes down (0: off)
+    float crossLen = 30;     // ms held down
+    float crossRet = 40;     // ms back
+    int crossOn = 0;         // 0 the break's snares, 1 the SNARE lane, 2 both, 3 any hit
 };
+inline const char* crossOnName(int i) { static const char* N[4] = {"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}; return N[i & 3]; }
 
 class Engine {
 public:
@@ -117,6 +125,7 @@ public:
     // read by the UI thread
     std::atomic<int> patStep{-1}, patternNow{0};
     std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170}, limitGain{1};
+    std::atomic<int> crossHits{0};   // kicks CROSS lowered (the window flashes)
     // outputs of their own (the DAW's mixer): 0 kick, 1 drums, 2 break; an element sent there leaves the main mix
     std::atomic<bool> stemOn[3] = {};
     // the samples the sound comes out late by: the kick's filter (its 4x down to 1x), the limiter's look-ahead
@@ -151,6 +160,7 @@ public:
         PlayOpt o;
         o.gain = std::min(1.27f, vel * 1.27f);
         brk.play(s, 0.0f, o);
+        crossBreak(s);
     }
 
     // renders n samples into l, r (overwritten); n at most prepare's maxBlock. stems: 6 channels (kick, drums, break,
@@ -169,6 +179,7 @@ public:
         tempoNow.store((float)bpm);
         brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
+        duckRel = 1.0f - std::exp(-1.0f / (std::max(5.0f, mix.duckRelMs) * 0.001f * fs));
         bool play = tr.hostPlaying || internalPlay.load();
 
         int a = audition.exchange(-1);
@@ -240,12 +251,42 @@ private:
         Ev e = ev[0];
         for (int i = 1; i < nEv; ++i) ev[i - 1] = ev[i];
         --nEv;
-        if (e.kind == 4) { if (!killBreak.load() && handSlice < 0 && roll.load() == 0) brk.play(e.slice, 0.0f, e.o); }
+        if (e.kind == 4) { if (!killBreak.load() && handSlice < 0 && roll.load() == 0) { brk.play(e.slice, 0.0f, e.o); crossBreak(e.slice); } }
         else drumHit(e.kind, e.vel, e.open, e.pitch);
     }
     void drumHit(int d, float vel, bool open, float pitch) {
-        if (d == 0) { if (!killKick.load()) { kick.trigger(vel, pitch); duckG = 1.0f - 0.9f * mix.duck; } }
-        else if (d >= 1 && d <= 3) drum[d - 1].trigger(vel, open, pitch);
+        if (d == 0) { if (!killKick.load()) { kick.trigger(vel, pitch); duckG = 1.0f - 0.9f * mix.duck; crossKick(); } }
+        else if (d >= 1 && d <= 3) {
+            drum[d - 1].trigger(vel, open, pitch);
+            if ((d == 1 && (mix.crossOn == 1 || mix.crossOn == 2)) || mix.crossOn == 3) crossSnare();
+        }
+    }
+    // CROSS: a kick and a snare within 12.5 ms of each other: the kick goes down AMOUNT (1 ms in), held LENGTH, back
+    // over RETURN; from where the kick is heard (its filter's delay later)
+    void crossKick() { kickAt = absT; if (absT - snareAt <= near()) crossStart(); }
+    void crossSnare() { snareAt = absT; if (absT - kickAt <= near()) crossStart(); }
+    void crossBreak(int sl) {
+        const Break* b = brk.get();
+        if (!b || mix.crossAmt <= 0) return;
+        bool sn = sl >= 0 && sl < 128 && (b->roles[(size_t)sl] & R_S);
+        if ((sn && (mix.crossOn == 0 || mix.crossOn == 2)) || mix.crossOn == 3) crossSnare();
+    }
+    int64_t near() const { return (int64_t)(0.0125f * fs); }
+    void crossStart() {
+        if (mix.crossAmt <= 0.001f) return;
+        xbAt = std::max(absT, kickAt + kKickLag);
+        xbOn = true;
+        crossHits.fetch_add(1);
+    }
+    float crossGain(int64_t s) {   // the kick's gain at sample s
+        if (!xbOn || s < xbAt) return 1.0f;
+        float t = (float)(s - xbAt) / fs * 1000.0f, lo = 1.0f - mix.crossAmt;
+        if (t < 1.0f) return 1.0f - (1.0f - lo) * t;
+        if (t < 1.0f + mix.crossLen) return lo;
+        float r = (t - 1.0f - mix.crossLen) / std::max(1.0f, mix.crossRet);
+        if (r >= 1.0f) { xbOn = false; return 1.0f; }
+        float sm = r * r * (3 - 2 * r);
+        return lo + (1.0f - lo) * sm;
     }
     void start(double p0) {
         running = true;
@@ -352,6 +393,7 @@ private:
         o.fx = fx;
         o.stepLen = stepLen / (float)std::max<int>(1, src->rat);
         brk.play(sl, (float)frac, o);
+        if (atStart) crossBreak(sl);
         if (atStart)
             for (int j = 1; j < src->rat; ++j) addEv({t16 + len16 * j / src->rat, 4, 0, sl, o, false, 0});
     }
@@ -364,6 +406,8 @@ private:
     }
     void render(int i, int m) {
         kick.render(bufK.data() + i, m);
+        if (xbOn) for (int j = 0; j < m; ++j) bufK[(size_t)(i + j)] *= crossGain(absT + j);
+        absT += m;
         for (Drum& d : drum) d.render(bufDL.data() + i, bufDR.data() + i, m);
         brk.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
         // the DJ filter: left a lowpass from 20 kHz down, right a highpass from 20 Hz up
@@ -374,7 +418,8 @@ private:
                 if (((j - i) & 15) == 0) {
                     float a = std::fabs(fltSm);
                     float hz = fltSm < 0 ? 20000.0f * std::pow(0.005f, a) : 20.0f * std::pow(150.0f, a);
-                    flt.set(fs, hz, 0.85f); fltR.set(fs, hz, 0.85f);
+                    float q = 0.6f + 5.0f * mix.brkReso * mix.brkReso;
+                    flt.set(fs, hz, q); fltR.set(fs, hz, q);
                 }
                 float lo, bp, hi, lo2, bp2, hi2;
                 flt.run(bufL[(size_t)j], lo, bp, hi); fltR.run(bufR[(size_t)j], lo2, bp2, hi2);
@@ -400,6 +445,8 @@ private:
     double pos = 0, rollAt = -1, per = 0.001;
     long nextStep = 0, k0 = 0;
     int rollSlice = 0, handSlice = -1, cyc[3] = {};
+    int64_t absT = 0, kickAt = -(1 << 30), snareAt = -(1 << 30), xbAt = 0;
+    bool xbOn = false;
     static constexpr int kEv = 96;
     Ev ev[kEv];
     int nEv = 0;

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "Panels.h"
 
 using namespace juce;
 
@@ -619,6 +620,48 @@ void Pad::mouseUp(const MouseEvent&) {
     repaint();
 }
 
+// ---- a chip ----
+
+void Chip::paint(Graphics& g) {
+    bool on = lit && lit(), over = isMouseOver();
+    auto r = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(on ? col : th::panel2);
+    g.fillRoundedRectangle(r, r.getHeight() * 0.5f);
+    g.setColour(on ? col : over ? th::ink : th::line);
+    g.drawRoundedRectangle(r, r.getHeight() * 0.5f, 1.3f);
+    g.setColour(on ? th::bg : th::ink);
+    g.setFont(th::font(14, 2));
+    g.drawText(text, getLocalBounds(), Justification::centred, false);
+}
+
+Chip* Main::chip(const String& id, const String& text, Colour c) {
+    auto* ch = chips.add(new Chip());
+    ch->text = text; ch->col = c;
+    String pid = id == "filter2" ? String("filter") : id;
+    ch->onClick = [this, pid] { openPanel(pid); };
+    ch->lit = [this, pid] { return panelOpen(pid); };
+    addAndMakeVisible(ch);
+    return ch;
+}
+
+void Main::openPanel(const String& id) {
+    if (auto it = floats.find(id); it != floats.end()) { floats.erase(it); repaint(); return; }   // open: closed
+    String title;
+    Colour col;
+    auto body = makePanel(proc, id, title, col);
+    if (!body) return;
+    auto fp = std::make_unique<FloatPanel>(title, col, std::move(body));
+    fp->onClose = [this, id] { MessageManager::callAsync([this, id] { floats.erase(id); repaint(); }); };
+    // centred over the window, each a little lower than the one before
+    int n = (int)floats.size();
+    fp->setTopLeftPosition(jmax(0, (getWidth() - fp->getWidth()) / 2 + n * 24), jmax(0, jmin(getHeight() - fp->getHeight(), 120 + n * 24)));
+    if (id == "kick") fp->setTopLeftPosition((getWidth() - fp->getWidth()) / 2, jmax(0, (getHeight() - fp->getHeight()) / 2));
+    addAndMakeVisible(*fp);
+    fp->toFront(true);
+    floats[id] = std::move(fp);
+    repaint();
+}
+
 // ---- the pattern as a MIDI clip ----
 
 void MidiChip::paint(Graphics& g) {
@@ -733,10 +776,19 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     const K kick[] = {{"k_tune", "TUNE", false}, {"k_drop", "DROP", false}, {"k_dropms", "DROP TIME", false},
                       {"k_decay", "DECAY", false}, {"k_click", "CLICK", false}, {"k_punch", "PUNCH", false},
                       {"k_drive", "DRIVE", false}, {"k_disto", "DISTO", false}, {"k_tone", "TONE", false},
-                      {"k_eql", "PRE LOW", true}, {"k_eqm", "PRE MID", true}, {"k_eqmhz", "MID FREQ", false},
-                      {"k_eqh", "PRE HIGH", true}, {"k_xsub", "SUB SPLIT", false}, {"k_body", "BODY", false},
-                      {"k_smp", "SAMPLE", false}, {"k_smptune", "SMP TUNE", true}, {"k_level", "LEVEL", false}};
+                      {"k_level", "LEVEL", false}};
     for (auto& k : kick) addAndMakeVisible(kickKnobs.add(new Knob(p, k.id, k.name, th::kick, k.bip)));
+    kickMini = std::make_unique<KickPreview>(p, true);
+    addAndMakeVisible(*kickMini);
+    chip("kick", "EDIT KICK", th::kick);
+    chip("preeq", "PRE EQ", th::kick);
+    chip("disto", "DISTO", th::kick);
+    chip("sub", "SUB", th::hat);
+    chip("kickeq", "KICK EQ", th::kick);
+    chip("duck", "DUCK", th::accent);
+    chip("cross", "CROSS", th::kick);
+    chip("filter", "FILTER", th::accent);
+    chip("filter2", "CURVE", th::accent);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -966,22 +1018,25 @@ void Main::resized() {
     // the live row
     int py = 288 + lbx::L_N * SeqGrid::laneH + SeqGrid::gap + 8, px = X + SeqGrid::labelW;
     for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 108, py, 102, 40);
-    filter.setBounds(px + 5 * 108 + 86, py, R - (px + 5 * 108 + 86), 40);
+    filter.setBounds(px + 5 * 108 + 86, py, R - (px + 5 * 108 + 86) - 76, 40);
+    chips[8]->setBounds(R - 68, py + 6, 68, 28);
     // the panels
     const int top = 566, kw = 640;
     kickName = {X, top, 70, 40};
-    kickSel.setBounds(X + 70, top + 6, 250, 28);
-    typeSel.setBounds(X + 330, top + 6, 170, 28);
-    for (int i = 0; i < kickKnobs.size(); ++i) {
-        int row = i / 9, col = i % 9;
-        kickKnobs[i]->setBounds(X + 8 + col * 69, top + 42 + row * 100, 66, 96);
-    }
+    kickSel.setBounds(X + 70, top + 6, 230, 28);
+    typeSel.setBounds(X + 308, top + 6, 160, 28);
+    chips[0]->setBounds(X + kw - 158, top + 6, 150, 28);   // EDIT KICK
+    for (int i = 0; i < 9; ++i) kickKnobs[i]->setBounds(X + 8 + i * 69, top + 40, 66, 96);
+    kickMini->setBounds(X + 10, top + 146, 400, 94);
+    kickKnobs[9]->setBounds(X + 416, top + 144, 66, 96);   // LEVEL
+    for (int i = 0; i < 4; ++i) chips[1 + i]->setBounds(X + 490 + (i % 2) * 72, top + 154 + (i / 2) * 40, 68, 32);
     int dx = X + kw + 12;
     for (int d = 0; d < 3; ++d) {
         drumName[d] = {dx + 6, top + 44 + d * 70, 70, 58};
         for (int q = 0; q < 4; ++q) drumKnobs[d * 4 + q]->setBounds(dx + 78 + q * 54, top + 38 + d * 70, 52, 70);
     }
     int mx = dx + 312;
+    for (int i = 0; i < 3; ++i) chips[5 + i]->setBounds(mx + 70 + i * 74, top + 8, 70, 26);
     for (int i = 0; i < mixKnobs.size(); ++i) {
         int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
         mixKnobs[i]->setBounds(mx + 6 + col * 66, top + 42 + row * 100, 62, 96);
@@ -1105,17 +1160,12 @@ void Main::paint(Graphics& g) {
     panelAt({X + kw + 324, top, Editor::W - 16 - (X + kw + 324), 250}, "MIX", th::accent);
     g.setColour(th::line);
     g.fillRect(X + 8, top + 140, kw - 16, 1);
-    if (auto* s = proc.sampleAt(0)) {
-        g.setColour(th::dim);
-        g.setFont(th::font(12, 1));
-        g.drawText("SAMPLE: " + String(s->name), X + 510, top + 6, kw - 520, 28, Justification::centredLeft, true);
-    }
     static const char* DN[3] = {"SNARE", "HAT", "CLAP"};
     const Colour dc[3] = {th::snare, th::hat, th::clap};
     for (int d = 0; d < 3; ++d) {
         g.setColour(dc[d]);
         g.setFont(th::font(16, 2));
-        g.drawText(DN[d], drumName[d].withTrimmedBottom(20), Justification::centredLeft, false);
+        g.drawText(String(DN[d]) + (panelOpen(String(DN[d]).toLowerCase()) ? "  <" : "  >"), drumName[d].withTrimmedBottom(20), Justification::centredLeft, false);
         g.setColour(th::dim);
         g.setFont(th::font(11, 1));
         auto* s = proc.sampleAt(d + 1);
@@ -1162,8 +1212,9 @@ void Main::mouseDown(const MouseEvent& e) {
             grid.repaint(); repaint();
             return;
         }
+    static const char* DN[3] = {"snare", "hat", "clap"};
     for (int d = 0; d < 3; ++d)
-        if (drumName[d].contains(e.getPosition())) proc.engine.audition.store(1 + d);
+        if (drumName[d].contains(e.getPosition())) { proc.engine.audition.store(1 + d); openPanel(DN[d]); repaint(); }
     if (kickName.contains(e.getPosition())) proc.engine.audition.store(0);
     if (loudBox.contains(e.getPosition())) { proc.loudReset.store(true); say("LOUDNESS MEASURED AGAIN FROM NOW"); }
 }
@@ -1210,6 +1261,7 @@ void Main::timerCallback() {
     repaint(Rectangle<int>(16, 250, 80 + 16 * 36, 32));
     repaint(Rectangle<int>(360, 10, 270, 46));
     for (auto* p : pads) p->repaint();
+    for (auto* c : chips) c->repaint();
     play.repaint();
     keep.repaint();
     for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel, &dawSel}) s->repaint();

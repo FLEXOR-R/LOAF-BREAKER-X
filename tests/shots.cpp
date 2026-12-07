@@ -111,6 +111,23 @@ int main(int argc, char** argv) {
     play(*p, head, 2.0);
     ed->content().editPattern(1);
     shoot(*ed, "07_daw", {{"header", {0, 0, W, 62}}, {"patbar", {0, 246, W, 38}}});
+    // 8 the floating windows, one at a time, and the KICK editor
+    setParam(*p, "daw", 0.0f);
+    setParam(*p, "x_amt", 0.75f);
+    setParam(*p, "b_filter", -0.35f);
+    setParam(*p, "b_reso", 0.5f);
+    head.bpm = 172;
+    p->selectBreak(0);
+    p->engine.nextPattern.store(7);
+    play(*p, head, 2.0);
+    ed->content().editPattern(7);
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat"}) {
+        ed->content().openPanel(id);
+        if (auto* c = ed->content().panel(id)) {
+            shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});
+        }
+        ed->content().openPanel(id);   // (closed again)
+    }
     ed.reset();
     return 0;
 }

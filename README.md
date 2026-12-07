@@ -14,6 +14,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   anti-aliased on top of that (ADAA): pushed to the maximum, what folds back stays 84-91 dB down in what you hear. PRE EQ into the distortion,
   SUB SPLIT to keep the lows clean, the kicks as the FM-1's (FLEXOR 12, TERROR, SPINE, GABBER ...), your own kick
   sample as a layer through it all.
+- **One click from a curve**: small buttons open floating windows (PRE EQ, KICK EQ, DISTO, SUB SPLIT, CROSS, DUCK,
+  FILTER, each drum), each showing what it changes as a curve whose points you drag; EDIT KICK opens the whole kick:
+  its wave, pitch and level curves, PRE EQ, distortion, sub split and KICK EQ in sight at once.
 - **One sequencer for the break and the drums**: BREAK (which slice), B.KICK B.SNARE B.HAT (a kick, a snare, a hat of
   the break: each slice's role is worked out, and you can change it), B.FX (REV TAPE OCT+ OCT- CUT RISE DIVE), KICK
   SNARE HAT CLAP. Every lane its own length (1-64 steps), every step its velocity, chance, pitch, ratchet; 16

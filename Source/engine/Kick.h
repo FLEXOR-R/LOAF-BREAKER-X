@@ -20,8 +20,13 @@ struct KickParams {
     int type = DT_TANH;
     float tone = 0.6f;       // 0..1: the distortion's top (a lowpass)
     float xfreq = 0.0f;      // Hz: the SUB SPLIT, 0 off
-    float eqLow = 0.0f, eqMid = 0.0f, eqHigh = 0.0f;   // dB, into the distortion
-    float eqMidHz = 400.0f;
+    float eqLow = 0.0f, eqMid = 0.0f, eqHigh = 0.0f;   // dB: the PRE EQ, three bells into the distortion
+    float eqLowHz = 90.0f, eqMidHz = 400.0f, eqHighHz = 3000.0f;
+    float eqLowQ = 0.7f, eqMidQ = 1.2f, eqHighQ = 0.7f;
+    float postLow = 0.0f, postMid = 0.0f, postHigh = 0.0f;   // dB: the KICK EQ after it (a low shelf, a bell, a high shelf)
+    float postLowHz = 80.0f, postMidHz = 1500.0f, postHighHz = 6000.0f, postMidQ = 1.0f;
+    float attackMs = 0.6f;   // the rise at the hit
+    float clickHz = 2800.0f; // the click's tone
     float level = 0.8f;      // 0..1
     float body = 1.0f;       // 0..1: the synthesized kick (0: the sample alone)
     float smpLevel = 1.0f;   // 0..1: an imported kick, a layer into the PRE EQ and the distortion
@@ -43,14 +48,28 @@ public:
     void setParams(const KickParams& np) {
         p = np;
         FPrev = F(xPrev);
-        eqL.peak(hs, 90.0f, 0.7f, p.eqLow);
-        eqM.peak(hs, p.eqMidHz, 1.2f, p.eqMid);
-        eqH.peak(hs, 3000.0f, 0.7f, p.eqHigh);
+        eqL.peak(hs, p.eqLowHz, p.eqLowQ, p.eqLow);
+        eqM.peak(hs, p.eqMidHz, p.eqMidQ, p.eqMid);
+        eqH.peak(hs, p.eqHighHz, p.eqHighQ, p.eqHigh);
+        pqL.lowShelf(fs, p.postLowHz, p.postLow);
+        pqM.peak(fs, p.postMidHz, p.postMidQ, p.postMid);
+        pqH.highShelf(fs, p.postHighHz, p.postHigh);
+        postOn = std::fabs(p.postLow) > 0.01f || std::fabs(p.postMid) > 0.01f || std::fabs(p.postHigh) > 0.01f;
         toneLp.lowpass(hs, 1500.0f * std::exp2(p.tone * 4.0f), 0.707f);
         if (p.xfreq > 0) {
             xLo1.lowpass(hs, p.xfreq, 0.707f); xLo2.lowpass(hs, p.xfreq, 0.707f);
         }
     }
+    // the screen's curves: the pitch and the level over time, the PRE EQ and KICK EQ responses, the distortion's shape
+    static double pitchAt(const KickParams& q, double t) { return q.tune * std::exp2(q.drop * std::exp(-t * 1000.0 / std::max(q.dropMs, 1.0f)) / 12.0); }
+    static double ampAt(const KickParams& q, double t) {
+        return std::min(1.0, t / std::max(0.0001, q.attackMs * 0.001)) * std::exp(-t / (std::max(q.decayMs, 10.0f) * 0.001 * 0.35));
+    }
+    double preEqDb(double f) const { return eqL.magDb(f, hs) + eqM.magDb(f, hs) + eqH.magDb(f, hs); }
+    double postEqDb(double f) const { return pqL.magDb(f, fs) + pqM.magDb(f, fs) + pqH.magDb(f, fs); }
+    double toneDb(double f) const { return toneLp.magDb(f, hs); }
+    double transfer(double x) const { return f(x * (1.0 + p.drive * 14.0)); }   // what comes out for x going in
+    const KickParams& params() const { return p; }
     void setSample(const SampleData* s) { smp = s; }
     const SampleData* sample() const { return smp; }
     void trigger(float velocity = 1.0f, float pitchSemis = 0.0f) {
@@ -75,6 +94,7 @@ public:
             float y = down.run(x4);
             float o = y - dcX + dcK * dcY;   // a DC blocker (~3 Hz): the asymmetric shapes leave an offset
             dcX = y; dcY = o;
+            if (postOn) o = pqH.run(pqM.run(pqL.run(o)));
             out[i] += o;
         }
     }
@@ -98,12 +118,12 @@ private:
         double body = std::sin(6.283185307179586 * ph);
         // the amplitude: 0.6 ms up, then the tail's curve
         double tau = std::max((double)p.decayMs, 10.0) * 0.001 * 0.35;
-        double amp = std::min(1.0, ts / 0.0006) * std::exp(-ts / tau);
+        double amp = std::min(1.0, ts / std::max(0.0001, p.attackMs * 0.001)) * std::exp(-ts / tau);
         double punch = p.punch * std::sin(12.566370614359172 * ph) * std::exp(-ts / 0.025);
         double click = 0;
         if (ts < 0.006) {
             double n = clickN.next();
-            click = p.click * (0.6 * n * std::exp(-ts / 0.0012) + std::sin(6.283185307179586 * 2800.0 * ts) * std::exp(-ts / 0.002));
+            click = p.click * (0.6 * n * std::exp(-ts / 0.0012) + std::sin(6.283185307179586 * p.clickHz * ts) * std::exp(-ts / 0.002));
         }
         double x = ((body + punch) * amp + click) * p.body;
         if (sOn) {   // the sample at 4x (linear: what it adds above the host's Nyquist the FIR takes out)
@@ -188,7 +208,8 @@ private:
     double pm = 1;
     bool sOn = false;
     BiquadD eqL, eqM, eqH, xLo1, xLo2;
-    Biquad toneLp;
+    Biquad toneLp, pqL, pqM, pqH;
+    bool postOn = false;
     Down<OS> down;
 };
 

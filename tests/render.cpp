@@ -302,6 +302,46 @@ int main(int argc, char** argv) {
         CHECK(mainPk < 1e-4f && stemPk > 0.05f, "the break's own output: main %.4f, its own %.3f", mainPk, stemPk);
     }
 
+    // CROSS: a kick under a break snare gives way to it (the kick on its own output, its first 25 ms)
+    {
+        auto kickEnergy = [&](float amt, bool withSnare) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
+            lane(p, L_BREAK, "________________"); lane(p, L_KICK, "x...............");
+            if (withSnare) lane(p, L_BS, "x...............");
+            g->queue.push(0, p); g->wantBreak.store(&br[0]);
+            KickParams k = dry; k.decayMs = 300; g->setKick(k);
+            MixParams m = quiet; m.crossAmt = amt; m.crossLen = 30; m.crossRet = 40; m.crossOn = 0; g->setMix(m);
+            g->stemOn[0].store(true);
+            Transport t2 = host;
+            double e = 0;
+            int lag = g->latency();
+            for (int b = 0; b < 12; ++b) {
+                float l[256], r[256];
+                std::vector<float> st0(256), st1(256);
+                float* sp[6] = {st0.data(), st1.data(), nullptr, nullptr, nullptr, nullptr};
+                g->process(l, r, 256, t2, sp);
+                for (int i = 0; i < 256; ++i) { int at = b * 256 + i - lag; if (at > 48 && at < (int)(0.025f * fs)) e += (double)st0[(size_t)i] * st0[(size_t)i]; }
+                t2.ppq += 256 * t2.bpm / 60.0 / fs;
+            }
+            return std::make_pair(e, g->crossHits.load());
+        };
+        auto off = kickEnergy(0, true), on = kickEnergy(0.9f, true), alone = kickEnergy(0.9f, false);
+        float db = (float)(10 * std::log10(on.first / off.first));
+        std::printf("CROSS 90 %% under a break snare: the kick's attack %.1f dB (%d crossed); without a snare %.1f dB\n", db, on.second,
+                    (float)(10 * std::log10(alone.first / off.first)));
+        CHECK(db < -10.0f && on.second == 1, "CROSS didn't lower the kick (%.1f dB)", db);
+        CHECK(std::fabs(10 * std::log10(alone.first / off.first)) < 0.5, "CROSS lowered a kick with no snare");
+    }
+    // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies
+    {
+        Kick k; k.prepare(fs);
+        KickParams q; q.eqMid = 9; q.eqMidHz = 340; q.eqMidQ = 4; q.postLow = 6; q.postLowHz = 80; q.postHigh = -8; q.postHighHz = 8000;
+        k.setParams(q);
+        std::printf("curves: PRE MID at 340 Hz %.2f dB, KICK EQ low at 30 Hz %.2f, high at 18 kHz %.2f\n", k.preEqDb(340), k.postEqDb(30), k.postEqDb(18000));
+        CHECK(std::fabs(k.preEqDb(340) - 9) < 0.1 && std::fabs(k.postEqDb(30) - 6) < 0.6 && std::fabs(k.postEqDb(18000) + 8) < 0.8, "a curve isn't its filter");
+    }
+
     // the loudness meter against the standard's own reference: a 1 kHz sine at -20 dBFS in both channels reads -20 LUFS
     // (momentary, short-term, integrated), its true peak -20 dBTP; an intersample peak shows above the samples
     {

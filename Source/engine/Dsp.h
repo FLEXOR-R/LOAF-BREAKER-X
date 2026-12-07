@@ -49,6 +49,22 @@ struct BiquadT {
         double w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q);
         set(al, 0, -al, 1 + al, -2 * c, 1 - al);
     }
+    void lowShelf(double fs, double f, double db, double q = 0.707) {
+        double A = std::pow(10.0, db / 40.0), w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q), sa = 2 * std::sqrt(A) * al;
+        set(A * ((A + 1) - (A - 1) * c + sa), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sa),
+            (A + 1) + (A - 1) * c + sa, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sa);
+    }
+    void highShelf(double fs, double f, double db, double q = 0.707) {
+        double A = std::pow(10.0, db / 40.0), w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q), sa = 2 * std::sqrt(A) * al;
+        set(A * ((A + 1) + (A - 1) * c + sa), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa),
+            (A + 1) - (A - 1) * c + sa, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sa);
+    }
+    // its response at f Hz, in dB (the curves on the screen)
+    double magDb(double f, double fs) const {
+        double w = 2 * 3.14159265358979323846 * f / fs, c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2 * w), s2 = std::sin(2 * w);
+        double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+        return 10.0 * std::log10((nr * nr + ni * ni) / (dr * dr + di * di) + 1e-30);
+    }
 };
 using Biquad = BiquadT<float>;
 using BiquadD = BiquadT<double>;

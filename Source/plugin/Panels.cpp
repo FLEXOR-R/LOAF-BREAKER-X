@@ -1,0 +1,858 @@
+#include "Panels.h"
+
+using namespace juce;
+
+namespace pnl {
+float get(Processor& p, const char* id) { return p.params.getRawParameterValue(id)->load(); }
+void set(Processor& p, const char* id, float v) {
+    auto* q = dynamic_cast<RangedAudioParameter*>(p.params.getParameter(id));
+    if (!q) return;
+    q->setValueNotifyingHost(q->convertTo0to1(q->getNormalisableRange().snapToLegalValue(v)));
+}
+static void gesture(Processor& p, const char* id, bool begin) {
+    if (auto* q = p.params.getParameter(id)) { if (begin) q->beginChangeGesture(); else q->endChangeGesture(); }
+}
+}  // namespace pnl
+
+static String hz(double f) { return f >= 1000 ? String(f / 1000.0, f >= 10000 ? 0 : 1) + "k" : String((int)std::lround(f)); }
+
+// ---- the floating window ----
+
+FloatPanel::FloatPanel(const String& t, Colour c, std::unique_ptr<Component> b) : title(t), col(c), content(std::move(b)) {
+    addAndMakeVisible(*content);
+    setSize(content->getWidth() + 16, content->getHeight() + headH + 10);
+    keepIn.setMinimumOnscreenAmounts(60, 120, 60, 120);
+}
+void FloatPanel::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    for (int i = 6; i > 0; --i) {   // a shadow round it
+        g.setColour(Colours::black.withAlpha(0.06f * (float)i));
+        g.drawRoundedRectangle(r.reduced((float)(6 - i) * 0.5f), 10, (float)i);
+    }
+    g.setColour(th::panel);
+    g.fillRoundedRectangle(r.reduced(1), 9);
+    g.setColour(th::line);
+    g.drawRoundedRectangle(r.reduced(1), 9, 1.5f);
+    auto head = Rectangle<float>(1, 1, r.getWidth() - 2, (float)headH);
+    g.setColour(th::panel2);
+    g.fillRoundedRectangle(head, 9);
+    g.fillRect(head.withTrimmedTop(12));
+    g.setColour(col);
+    g.fillRect(12.0f, 9.0f, 4.0f, 17.0f);
+    g.setColour(th::ink);
+    g.setFont(th::font(19, 2));
+    g.drawText(title, 24, 1, getWidth() - 80, headH, Justification::centredLeft, false);
+    auto cb = closeBox().toFloat();
+    g.setColour(th::dim);
+    g.drawLine(cb.getCentreX() - 6, cb.getCentreY() - 6, cb.getCentreX() + 6, cb.getCentreY() + 6, 2.0f);
+    g.drawLine(cb.getCentreX() + 6, cb.getCentreY() - 6, cb.getCentreX() - 6, cb.getCentreY() + 6, 2.0f);
+}
+void FloatPanel::resized() { content->setTopLeftPosition(8, headH + 2); }
+void FloatPanel::mouseDown(const MouseEvent& e) {
+    toFront(true);
+    dragging = e.y < headH && !closeBox().contains(e.getPosition());
+    if (dragging) dragger.startDraggingComponent(this, e);
+}
+void FloatPanel::mouseDrag(const MouseEvent& e) { if (dragging) dragger.dragComponent(this, e, &keepIn); }
+void FloatPanel::mouseUp(const MouseEvent& e) {
+    if (!dragging && closeBox().contains(e.getPosition()) && onClose) onClose();
+    dragging = false;
+}
+
+// ---- curves ----
+
+void Curve::freqGrid(Graphics& g, Rectangle<float> r, float dbRange) {
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r.expanded(4, 4), 5);
+    g.setFont(th::font(11, 1));
+    bool narrow = r.getWidth() < 320;   // a small curve: its labels a decade apart
+    int k = 0;
+    for (double f : {20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0}) {
+        float x = fx(r, f);
+        g.setColour(th::line);
+        g.fillRect(x, r.getY(), 1.0f, r.getHeight());
+        bool decade = k++ % 3 == 0;   // 20, 200, 2k, 20k
+        if (narrow && !decade) continue;
+        g.setColour(th::dim);
+        g.drawText(hz(f), (int)x - 20, (int)r.getBottom() + 1, 40, 12, Justification::centred, false);
+    }
+    if (dbRange > 0)
+        for (float db = -dbRange; db <= dbRange + 0.1f; db += dbRange / 2) {
+            float y = r.getCentreY() - db / dbRange * r.getHeight() * 0.5f;
+            g.setColour(std::abs(db) < 0.01f ? th::dim.withAlpha(0.6f) : th::line);
+            g.fillRect(r.getX(), y, r.getWidth(), 1.0f);
+            g.setColour(th::dim);
+            g.drawText((db > 0 ? "+" : "") + String((int)db), (int)r.getX() - 24, (int)y - 6, 20, 12, Justification::centredRight, false);
+        }
+}
+
+static int64 sig(Processor& p, std::initializer_list<const char*> ids) {
+    int64 h = 1469598103934665603LL;
+    for (auto id : ids) { float v = pnl::get(p, id); uint32 b; std::memcpy(&b, &v, 4); h = (h ^ b) * 1099511628211LL; }
+    return h;
+}
+
+// ---- EQ ----
+
+double EqCurve::bandDb(const Band& b, double f) const {
+    lbx::BiquadD q;
+    double g = pnl::get(proc, b.gain), fr = pnl::get(proc, b.freq), qq = b.q ? pnl::get(proc, b.q) : 0.707;
+    if (b.kind == PEAK) q.peak(fs, fr, qq, g);
+    else if (b.kind == LOW_SHELF) q.lowShelf(fs, fr, g);
+    else q.highShelf(fs, fr, g);
+    return q.magDb(f, fs);
+}
+Point<float> EqCurve::handle(const Band& b) const {
+    return {fx(area(), pnl::get(proc, b.freq)), dbY(jlimit(-dbRange, dbRange, pnl::get(proc, b.gain)))};
+}
+int64 EqCurve::signature() {
+    int64 h = 7;
+    for (auto& b : bands) h = h * 31 + sig(proc, {b.gain, b.freq, b.q ? b.q : b.gain});
+    return h + (overlay ? sig(proc, {"k_xsub", "k_tone"}) : 0) + held;
+}
+void EqCurve::paint(Graphics& g) {
+    auto r = area();
+    freqGrid(g, r, dbRange);
+    if (overlay) overlay(g, r);
+    // each band faint, the sum bright and filled to 0 dB
+    Path sum;
+    int N = (int)r.getWidth();
+    for (size_t bi = 0; bi < bands.size(); ++bi) {
+        Path p;
+        for (int i = 0; i <= N; i += 2) {
+            double f = xf(r, r.getX() + (float)i);
+            float y = dbY(jlimit(-dbRange * 1.2f, dbRange * 1.2f, (float)bandDb(bands[bi], f)));
+            if (i == 0) p.startNewSubPath(r.getX() + (float)i, y); else p.lineTo(r.getX() + (float)i, y);
+        }
+        g.setColour(bands[bi].col.withAlpha(0.45f));
+        g.strokePath(p, PathStrokeType(1.3f));
+    }
+    for (int i = 0; i <= N; ++i) {
+        double f = xf(r, r.getX() + (float)i), db = 0;
+        for (auto& b : bands) db += bandDb(b, f);
+        float y = dbY(jlimit(-dbRange * 1.2f, dbRange * 1.2f, (float)db));
+        if (i == 0) sum.startNewSubPath(r.getX(), y); else sum.lineTo(r.getX() + (float)i, y);
+    }
+    Path fill = sum;
+    fill.lineTo(r.getRight(), dbY(0)); fill.lineTo(r.getX(), dbY(0)); fill.closeSubPath();
+    g.setColour(th::accent.withAlpha(0.08f));
+    g.fillPath(fill);
+    g.setColour(th::accent);
+    g.strokePath(sum, PathStrokeType(2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+    // the handles, their names and values
+    g.setFont(th::font(12, 2));
+    for (size_t bi = 0; bi < bands.size(); ++bi) {
+        auto& b = bands[bi];
+        auto h = handle(b);
+        bool on = (int)bi == held;
+        g.setColour(b.col);
+        g.fillEllipse(h.x - (on ? 9.0f : 7.0f), h.y - (on ? 9.0f : 7.0f), on ? 18.0f : 14.0f, on ? 18.0f : 14.0f);
+        g.setColour(th::bg);
+        g.drawEllipse(h.x - 7, h.y - 7, 14, 14, 1.5f);
+        String t = String(b.name) + "  " + String(pnl::get(proc, b.gain), 1) + " dB  " + hz(pnl::get(proc, b.freq)) + " Hz";
+        if (b.q) t << "  Q " << String(pnl::get(proc, b.q), 2);
+        g.setColour(on ? th::ink : b.col);
+        float ty = h.y < r.getCentreY() ? h.y + 10 : h.y - 24;
+        g.drawText(t, (int)jlimit(r.getX(), r.getRight() - 170, h.x - 85), (int)ty, 170, 14, Justification::centred, false);
+    }
+    g.setColour(th::dim);
+    g.setFont(th::font(11, 1));
+    g.drawText("DRAG A POINT  -  WHEEL: Q  -  DOUBLE CLICK: 0 dB", r.withTrimmedLeft(4).withHeight(14), Justification::topLeft, false);
+}
+void EqCurve::mouseDown(const MouseEvent& e) {
+    held = -1;
+    float best = 22;
+    for (size_t i = 0; i < bands.size(); ++i) {
+        float d = handle(bands[i]).getDistanceFrom(e.position);
+        if (d < best) { best = d; held = (int)i; }
+    }
+    if (held >= 0) { pnl::gesture(proc, bands[(size_t)held].gain, true); pnl::gesture(proc, bands[(size_t)held].freq, true); }
+    repaint();
+}
+void EqCurve::mouseDrag(const MouseEvent& e) {
+    if (held < 0) return;
+    auto& b = bands[(size_t)held];
+    auto r = area();
+    pnl::set(proc, b.freq, (float)xf(r, jlimit(r.getX(), r.getRight(), e.position.x)));
+    pnl::set(proc, b.gain, (r.getCentreY() - e.position.y) / (r.getHeight() * 0.5f) * dbRange);
+    repaint();
+}
+void EqCurve::mouseUp(const MouseEvent&) {
+    if (held >= 0) { pnl::gesture(proc, bands[(size_t)held].gain, false); pnl::gesture(proc, bands[(size_t)held].freq, false); }
+    held = -1;
+    repaint();
+}
+void EqCurve::mouseDoubleClick(const MouseEvent& e) {
+    mouseDown(e);
+    if (held >= 0) pnl::set(proc, bands[(size_t)held].gain, 0.0f);
+    mouseUp(e);
+}
+void EqCurve::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
+    int best = -1;
+    float bd = 40;
+    for (size_t i = 0; i < bands.size(); ++i) {
+        float d = handle(bands[i]).getDistanceFrom(e.position);
+        if (d < bd && bands[i].q) { bd = d; best = (int)i; }
+    }
+    if (best < 0 || std::abs(w.deltaY) <= 0.0f) return;
+    const char* q = bands[(size_t)best].q;
+    pnl::set(proc, q, pnl::get(proc, q) * (w.deltaY > 0 ? 1.12f : 1.0f / 1.12f));
+    repaint();
+}
+
+// ---- the kick drawn ----
+
+int64 KickPreview::signature() {
+    auto k = proc.currentKick();
+    int64 h = 1469598103934665603LL;
+    auto* b = reinterpret_cast<const uint8*>(&k);
+    for (size_t i = 0; i < sizeof k; ++i) h = (h ^ b[i]) * 1099511628211LL;
+    return h ^ (int64)(pointer_sized_int)proc.sampleAt(0);
+}
+void KickPreview::render() {
+    auto k = proc.currentKick();
+    secs = jlimit(0.25, 2.5, k.decayMs * 0.0016 + 0.08);
+    lbx::Kick kick;
+    kick.prepare(48000);
+    kick.setParams(k);
+    kick.setSample(proc.sampleAt(0));
+    kick.trigger(0.9f);
+    std::vector<float> x((size_t)(secs * 48000), 0.0f);
+    kick.render(x.data(), (int)x.size());
+    int W = jmax(1, getWidth());
+    lo.assign((size_t)W, 0); hi.assign((size_t)W, 0);
+    for (int i = 0; i < W; ++i) {
+        size_t a = x.size() * (size_t)i / (size_t)W, z = x.size() * (size_t)(i + 1) / (size_t)W;
+        float mn = 0, mx = 0;
+        for (size_t j = a; j < z; ++j) { mn = jmin(mn, x[j]); mx = jmax(mx, x[j]); }
+        lo[(size_t)i] = mn; hi[(size_t)i] = mx;
+    }
+}
+void KickPreview::paint(Graphics& g) {
+    int64 s = signature() + getWidth();
+    if (s != rendered) { render(); rendered = s; }
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto k = proc.currentKick();
+    auto pr = r.reduced(small ? 4.0f : 8.0f, small ? 4.0f : 6.0f).withTrimmedBottom(small ? 0.0f : 14.0f).withTrimmedRight(small ? 0.0f : 34.0f);
+    float cy = pr.getCentreY(), amp = pr.getHeight() * 0.48f;
+    // time grid
+    g.setFont(th::font(11, 1));
+    double stepMs = secs > 1.2 ? 250 : secs > 0.5 ? 100 : 50;
+    for (double ms = 0; ms <= secs * 1000; ms += stepMs) {
+        float x = pr.getX() + pr.getWidth() * (float)(ms / (secs * 1000));
+        g.setColour(th::line);
+        g.fillRect(x, pr.getY(), 1.0f, pr.getHeight());
+        if (!small) { g.setColour(th::dim); g.drawText(String((int)ms) + " ms", (int)x - 25, (int)pr.getBottom() + 1, 50, 12, Justification::centred, false); }
+    }
+    g.setColour(th::line);
+    g.fillRect(pr.getX(), cy, pr.getWidth(), 1.0f);
+    // the wave
+    g.setColour(th::kick.withAlpha(0.85f));
+    for (size_t i = 0; i < hi.size(); ++i) {
+        float x = pr.getX() + (float)i * pr.getWidth() / (float)hi.size();
+        g.fillRect(x, cy - hi[i] * amp, jmax(1.0f, pr.getWidth() / (float)hi.size()), jmax(1.0f, (hi[i] - lo[i]) * amp));
+    }
+    // the level's curve and the pitch (log Hz: 20 at the foot, 2000 at the top)
+    Path ap, pp;
+    for (int i = 0; i <= (int)pr.getWidth(); i += 2) {
+        double t = secs * i / pr.getWidth();
+        float x = pr.getX() + (float)i;
+        float ya = cy - (float)lbx::Kick::ampAt(k, t) * amp * k.level * 1.1f;
+        double f = jlimit(20.0, 2000.0, lbx::Kick::pitchAt(k, t));
+        float yp = pr.getBottom() - pr.getHeight() * (float)(std::log(f / 20.0) / std::log(100.0));
+        if (i == 0) { ap.startNewSubPath(x, ya); pp.startNewSubPath(x, yp); } else { ap.lineTo(x, ya); pp.lineTo(x, yp); }
+    }
+    g.setColour(th::ink.withAlpha(0.7f));
+    g.strokePath(ap, PathStrokeType(1.4f), AffineTransform());
+    g.setColour(th::snare);
+    g.strokePath(pp, PathStrokeType(2.0f));
+    if (!small) {
+        g.setFont(th::font(11, 1));
+        for (double f : {20.0, 50.0, 100.0, 200.0, 500.0, 2000.0}) {
+            float y = pr.getBottom() - pr.getHeight() * (float)(std::log(f / 20.0) / std::log(100.0));
+            g.setColour(th::snare.withAlpha(0.7f));
+            g.drawText(hz(f), (int)pr.getRight() + 3, (int)y - 6, 30, 12, Justification::centredLeft, false);
+        }
+        g.setFont(th::font(12, 2));
+        g.setColour(th::snare);
+        g.drawText("PITCH  " + hz(lbx::Kick::pitchAt(k, 0)) + " Hz > " + hz(k.tune) + " Hz", pr.reduced(6, 4), Justification::topRight, false);
+        g.setColour(th::ink.withAlpha(0.8f));
+        g.drawText("LEVEL", pr.reduced(6, 18), Justification::topRight, false);
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("CLICK: HEAR IT", pr.reduced(6, 4), Justification::bottomRight, false);
+    }
+}
+void KickPreview::mouseDown(const MouseEvent&) { proc.engine.audition.store(0); }
+
+// ---- the distortion ----
+
+int64 ShaperCurve::signature() {
+    int64 h = sig(proc, {"k_drive", "k_disto", "k_type", "k_tone"});
+    if (auto* p = getParentComponent()) p->repaint();   // (the type buttons beside it)
+    return h;
+}
+void ShaperCurve::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto k = proc.currentKick();
+    lbx::Kick kk;
+    kk.prepare(48000);
+    kk.setParams(k);
+    auto a = r.reduced(10);
+    float half = jmin(a.getWidth() * 0.24f, a.getHeight() * 0.5f) - 2;   // a square curve, the sine beside it
+    // left: the curve, out against in (-1..1 each way)
+    auto c = Rectangle<float>(a.getX(), a.getY(), half * 2, half * 2).withCentre({a.getX() + half + 2, a.getCentreY()});
+    g.setColour(th::line);
+    g.fillRect(c.getCentreX(), c.getY(), 1.0f, c.getHeight());
+    g.fillRect(c.getX(), c.getCentreY(), c.getWidth(), 1.0f);
+    g.drawLine(c.getX(), c.getBottom(), c.getRight(), c.getY(), 1.0f);
+    Path p;
+    for (int i = 0; i <= 200; ++i) {
+        double x = -1.0 + 2.0 * i / 200.0;
+        float y = (float)jlimit(-1.1, 1.1, kk.transfer(x));
+        float px = c.getX() + c.getWidth() * (float)i / 200.0f, py = c.getCentreY() - y * c.getHeight() * 0.5f;
+        if (i == 0) p.startNewSubPath(px, py); else p.lineTo(px, py);
+    }
+    g.setColour(th::kick);
+    g.strokePath(p, PathStrokeType(2.2f));
+    g.setColour(th::dim);
+    g.setFont(th::font(11, 1));
+    g.drawText("IN", c.withTrimmedTop(c.getHeight() - 14), Justification::bottomRight, false);
+    g.drawText("OUT", c.withHeight(14), Justification::topLeft, false);
+    // right: a sine through it, in grey, out in red
+    auto w = Rectangle<float>(c.getRight() + 14, a.getY(), a.getRight() - c.getRight() - 14, a.getHeight());
+    if (w.getWidth() < 30) return;
+    g.setColour(th::line);
+    g.fillRect(w.getX(), w.getCentreY(), w.getWidth(), 1.0f);
+    Path in, out;
+    for (int i = 0; i <= 160; ++i) {
+        double ph = i / 160.0, x = 0.9 * std::sin(2 * 3.14159265358979 * ph);
+        float px = w.getX() + w.getWidth() * (float)ph;
+        float yi = w.getCentreY() - (float)x * w.getHeight() * 0.45f, yo = w.getCentreY() - (float)jlimit(-1.1, 1.1, kk.transfer(x)) * w.getHeight() * 0.45f;
+        if (i == 0) { in.startNewSubPath(px, yi); out.startNewSubPath(px, yo); } else { in.lineTo(px, yi); out.lineTo(px, yo); }
+    }
+    g.setColour(th::dim);
+    g.strokePath(in, PathStrokeType(1.2f));
+    g.setColour(th::kick);
+    g.strokePath(out, PathStrokeType(2.0f));
+    g.setColour(th::dim);
+    g.drawText("A SINE THROUGH IT", w.withHeight(14), Justification::topLeft, false);
+}
+
+// ---- the SUB SPLIT ----
+
+int64 SubCurve::signature() { return sig(proc, {"k_xsub"}); }
+void SubCurve::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat().reduced(10, 8).withTrimmedBottom(14).withTrimmedLeft(22);
+    freqGrid(g, r, 24);
+    float x0 = pnl::get(proc, "k_xsub");
+    bool off = x0 < 30;
+    Path lo, hi;
+    for (int i = 0; i <= (int)r.getWidth(); ++i) {
+        double f = xf(r, r.getX() + (float)i);
+        lbx::BiquadD l1; l1.lowpass(48000, off ? 30 : x0, 0.707);
+        double dl = 2 * l1.magDb(f, 48000);
+        double lin = std::pow(10.0, dl / 20.0), dh = 20 * std::log10(std::max(1e-6, std::abs(1.0 - lin)));
+        float yl = r.getCentreY() - (float)jlimit(-24.0, 24.0, dl) / 24.0f * r.getHeight() * 0.5f;
+        float yh = r.getCentreY() - (float)jlimit(-24.0, 24.0, dh) / 24.0f * r.getHeight() * 0.5f;
+        if (i == 0) { lo.startNewSubPath(r.getX(), yl); hi.startNewSubPath(r.getX(), yh); } else { lo.lineTo(r.getX() + (float)i, yl); hi.lineTo(r.getX() + (float)i, yh); }
+    }
+    if (!off) {
+        g.setColour(th::hat);
+        g.strokePath(lo, PathStrokeType(2.0f));
+        g.setColour(th::kick);
+        g.strokePath(hi, PathStrokeType(2.0f));
+        float x = fx(r, x0);
+        g.setColour(th::ink);
+        g.fillRect(x - 1, r.getY(), 2.0f, r.getHeight());
+    }
+    g.setFont(th::font(12, 2));
+    g.setColour(off ? th::dim : th::ink);
+    g.drawText(off ? String(r.getWidth() < 320 ? "OFF" : "OFF: ALL OF THE KICK THROUGH THE DISTORTION") : "SPLIT AT " + String((int)x0) + " Hz",
+               r.reduced(6, 4), Justification::topLeft, false);
+    if (!off) {
+        bool narrow = r.getWidth() < 320;
+        g.setColour(th::hat); g.drawText(narrow ? "LOWS: CLEAN" : "LOWS: ROUND IT, CLEAN", r.reduced(6, 4), Justification::bottomLeft, false);
+        if (!narrow) { g.setColour(th::kick); g.drawText("THE REST: THROUGH IT", r.reduced(6, 4), Justification::bottomRight, false); }
+    }
+}
+void SubCurve::mouseDrag(const MouseEvent& e) {
+    auto r = getLocalBounds().toFloat().reduced(10, 8).withTrimmedBottom(14).withTrimmedLeft(22);
+    double f = xf(r, e.position.x);
+    pnl::set(proc, "k_xsub", f < 32 ? 0.0f : (float)jmin(200.0, f));
+    repaint();
+}
+
+// ---- CROSS, DUCK, FILTER ----
+
+int64 GainCurve::signature() {
+    if (what == CROSS) return sig(proc, {"x_amt", "x_len", "x_ret", "x_on"}) + proc.engine.crossHits.load();
+    if (what == DUCK) return sig(proc, {"duck", "duck_rel"});
+    return sig(proc, {"b_filter", "b_reso"});
+}
+void GainCurve::paint(Graphics& g) {
+    auto full = getLocalBounds().toFloat();
+    if (what == FILTER) {
+        auto r = full.reduced(10, 8).withTrimmedBottom(14).withTrimmedLeft(22);
+        freqGrid(g, r, 24);
+        float f = pnl::get(proc, "b_filter"), reso = pnl::get(proc, "b_reso"), a = std::abs(f);
+        double hzc = f < 0 ? 20000.0 * std::pow(0.005, a) : 20.0 * std::pow(150.0, a), q = 0.6 + 5.0 * reso * reso;
+        lbx::BiquadD bq;
+        if (f < 0) bq.lowpass(48000, hzc, q); else bq.highpass(48000, hzc, q);
+        Path p;
+        for (int i = 0; i <= (int)r.getWidth(); ++i) {
+            double fr = xf(r, r.getX() + (float)i), db = std::abs(f) < 0.02f ? 0.0 : bq.magDb(fr, 48000);
+            float y = r.getCentreY() - (float)jlimit(-24.0, 24.0, db) / 24.0f * r.getHeight() * 0.5f;
+            if (i == 0) p.startNewSubPath(r.getX(), y); else p.lineTo(r.getX() + (float)i, y);
+        }
+        g.setColour(th::accent);
+        g.strokePath(p, PathStrokeType(2.2f));
+        g.setFont(th::font(13, 2));
+        g.drawText(std::abs(f) < 0.02f ? String("OPEN") : String(f < 0 ? "LOW PASS " : "HIGH PASS ") + hz(hzc) + " Hz", r.reduced(6, 4), Justification::topLeft, false);
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("DRAG: LEFT LOW PASS, RIGHT HIGH PASS", r.reduced(6, 4), Justification::topRight, false);
+        return;
+    }
+    auto r = full.reduced(10, 8).withTrimmedBottom(14);
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r.expanded(4), 5);
+    double span = what == CROSS ? 0.3 : 0.6;   // seconds shown
+    g.setFont(th::font(11, 1));
+    for (double ms = 0; ms <= span * 1000; ms += what == CROSS ? 50 : 100) {
+        float x = r.getX() + r.getWidth() * (float)(ms / (span * 1000));
+        g.setColour(th::line);
+        g.fillRect(x, r.getY(), 1.0f, r.getHeight());
+        g.setColour(th::dim);
+        g.drawText(String((int)ms) + " ms", (int)x - 25, (int)r.getBottom() + 1, 50, 12, Justification::centred, false);
+    }
+    auto gainAt = [&](double t) -> double {
+        if (what == DUCK) {
+            double d = pnl::get(proc, "duck"), rel = pnl::get(proc, "duck_rel") * 0.001;
+            return 1.0 - 0.9 * d * std::exp(-t / rel);
+        }
+        double amt = pnl::get(proc, "x_amt"), len = pnl::get(proc, "x_len"), ret = pnl::get(proc, "x_ret"), ms = t * 1000, lo = 1 - amt;
+        if (ms < 1) return 1 - (1 - lo) * ms;
+        if (ms < 1 + len) return lo;
+        double q = (ms - 1 - len) / std::max(1.0, ret);
+        if (q >= 1) return 1;
+        return lo + (1 - lo) * q * q * (3 - 2 * q);
+    };
+    // what it acts on, under its curve: the kick (CROSS) or the break (DUCK), as it comes out
+    if (what == CROSS) {
+        auto k = proc.currentKick();
+        Path w;
+        for (int i = 0; i <= (int)r.getWidth(); ++i) {
+            double t = span * i / r.getWidth();
+            float a = (float)(lbx::Kick::ampAt(k, t) * gainAt(t));
+            float y = r.getBottom() - a * r.getHeight() * 0.92f;
+            if (i == 0) w.startNewSubPath(r.getX(), y); else w.lineTo(r.getX() + (float)i, y);
+        }
+        Path f = w; f.lineTo(r.getRight(), r.getBottom()); f.lineTo(r.getX(), r.getBottom()); f.closeSubPath();
+        g.setColour(th::kick.withAlpha(0.25f));
+        g.fillPath(f);
+        g.setColour(th::snare);
+        g.fillRect(r.getX(), r.getY(), 3.0f, r.getHeight());
+        g.setFont(th::font(12, 2));
+        g.drawText("THE SNARE", (int)r.getX() + 6, (int)r.getY() + 20, 90, 14, Justification::centredLeft, false);
+    }
+    Path p;
+    for (int i = 0; i <= (int)r.getWidth(); ++i) {
+        double t = span * i / r.getWidth();
+        float y = r.getBottom() - (float)gainAt(t) * r.getHeight() * 0.92f;
+        if (i == 0) p.startNewSubPath(r.getX(), y); else p.lineTo(r.getX() + (float)i, y);
+    }
+    g.setColour(what == CROSS ? th::kick : th::accent);
+    g.strokePath(p, PathStrokeType(2.4f));
+    g.setFont(th::font(13, 2));
+    g.setColour(th::ink);
+    if (what == CROSS) {
+        int hits = proc.engine.crossHits.load();
+        bool flash = hits != lastHits;
+        lastHits = hits;
+        g.drawText(pnl::get(proc, "x_amt") < 0.001f ? String("OFF: TURN AMOUNT UP") : "THE KICK UNDER A SNARE (" + String(lbx::crossOnName((int)pnl::get(proc, "x_on"))) + ")",
+                   r.reduced(6, 4), Justification::topLeft, false);
+        g.setColour(flash ? th::snare : th::dim);
+        g.drawText("CROSSED " + String(hits), r.reduced(6, 4), Justification::topRight, false);
+    } else {
+        g.drawText("THE BREAK UNDER EACH KICK", r.reduced(6, 4), Justification::topLeft, false);
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("DRAG: DEPTH UP AND DOWN, RELEASE SIDEWAYS", r.reduced(6, 4), Justification::topRight, false);
+    }
+}
+void GainCurve::mouseDrag(const MouseEvent& e) {
+    auto r = getLocalBounds().toFloat().reduced(10, 8).withTrimmedBottom(14).withTrimmedLeft(what == FILTER ? 22.0f : 0.0f);
+    float fx01 = jlimit(0.0f, 1.0f, (e.position.x - r.getX()) / r.getWidth()), fy01 = jlimit(0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
+    if (what == FILTER) pnl::set(proc, "b_filter", fx01 * 2 - 1);
+    else if (what == DUCK) { pnl::set(proc, "duck", (1 - fy01) / 0.9f); pnl::set(proc, "duck_rel", 10 + fx01 * 490); }
+    else { pnl::set(proc, "x_amt", 1 - fy01); pnl::set(proc, "x_len", jmax(2.0f, fx01 * 300 - 1)); }
+    repaint();
+}
+
+// ---- a drum ----
+
+int64 DrumPreview::signature() {
+    auto p = proc.currentDrum(d);
+    return (int64)(p.level * 1000) * 1000003 + (int64)(p.tune * 100) * 10007 + (int64)(p.decay * 1000) * 101 +
+           (int64)(p.tone * 1000) + (int64)(pointer_sized_int)proc.sampleAt(d + 1) + getWidth();
+}
+void DrumPreview::paint(Graphics& g) {
+    int64 s = signature();
+    if (s != rendered) {
+        rendered = s;
+        lbx::Drum dr((lbx::DrumKind)d);
+        dr.prepare(48000);
+        dr.setSample(proc.sampleAt(d + 1));
+        dr.setParams(proc.currentDrum(d));
+        dr.trigger(0.9f, false);
+        std::vector<float> l(48000 / 2), r(48000 / 2);
+        dr.render(l.data(), r.data(), (int)l.size());
+        int W = jmax(1, getWidth());
+        lo.assign((size_t)W, 0); hi.assign((size_t)W, 0);
+        for (int i = 0; i < W; ++i) {
+            size_t a = l.size() * (size_t)i / (size_t)W, z = l.size() * (size_t)(i + 1) / (size_t)W;
+            for (size_t j = a; j < z; ++j) { lo[(size_t)i] = jmin(lo[(size_t)i], l[j]); hi[(size_t)i] = jmax(hi[(size_t)i], l[j]); }
+        }
+    }
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto pr = r.reduced(8, 6).withTrimmedBottom(14);
+    g.setFont(th::font(11, 1));
+    for (int ms = 0; ms <= 500; ms += 100) {
+        float x = pr.getX() + pr.getWidth() * (float)ms / 500.0f;
+        g.setColour(th::line); g.fillRect(x, pr.getY(), 1.0f, pr.getHeight());
+        g.setColour(th::dim); g.drawText(String(ms) + " ms", (int)x - 25, (int)pr.getBottom() + 1, 50, 12, Justification::centred, false);
+    }
+    static const Colour C[3] = {th::snare, th::hat, th::clap};
+    g.setColour(C[d].withAlpha(0.9f));
+    float cy = pr.getCentreY(), amp = pr.getHeight() * 0.48f;
+    for (size_t i = 0; i < hi.size(); ++i) {
+        float x = pr.getX() + (float)i * pr.getWidth() / (float)hi.size();
+        g.fillRect(x, cy - hi[i] * amp, jmax(1.0f, pr.getWidth() / (float)hi.size()), jmax(1.0f, (hi[i] - lo[i]) * amp));
+    }
+    g.setColour(th::dim);
+    g.drawText("CLICK: HEAR IT", pr.reduced(6, 4), Justification::bottomRight, false);
+}
+void DrumPreview::mouseDown(const MouseEvent&) { proc.engine.audition.store(1 + d); }
+
+void Card::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::panel2.withAlpha(0.6f));
+    g.fillRoundedRectangle(r, 6);
+    g.setColour(col);
+    g.fillRect(r.getX() + 8, r.getY() + 8, 3.0f, 14.0f);
+    g.setColour(th::ink);
+    g.setFont(th::font(15, 2));
+    g.drawText(title, (int)r.getX() + 17, (int)r.getY() + 4, 300, 22, Justification::centredLeft, false);
+}
+
+// ---- the windows' contents ----
+
+namespace {
+
+// a box of knobs and pictures laid out by its own resized
+class Box : public Component {
+public:
+    std::function<void(Box&)> layout;
+    OwnedArray<Component> owned;
+    template <class T> T* add(T* c) { owned.add(c); addAndMakeVisible(c); return c; }
+    void resized() override { if (layout) layout(*this); }
+};
+
+struct KS { const char* id; const char* name; bool bip; };
+
+void knobRow(Box& b, Processor& p, std::initializer_list<KS> ks, Colour c, std::vector<Knob*>& out) {
+    for (auto& k : ks) out.push_back(b.add(new Knob(p, k.id, k.name, c, k.bip)));
+}
+void place(const std::vector<Knob*>& ks, int x, int y, int w, int h) {
+    for (size_t i = 0; i < ks.size(); ++i) ks[i]->setBounds(x + (int)i * w, y, w - 2, h);
+}
+
+std::vector<EqCurve::Band> preBands() {
+    return {{EqCurve::PEAK, "k_eql", "k_eqlhz", "k_eqlq", th::hat, "LOW"},
+            {EqCurve::PEAK, "k_eqm", "k_eqmhz", "k_eqmq", th::snare, "MID"},
+            {EqCurve::PEAK, "k_eqh", "k_eqhhz", "k_eqhq", th::clap, "HIGH"}};
+}
+std::vector<EqCurve::Band> postBands() {
+    return {{EqCurve::LOW_SHELF, "k_pl", "k_plhz", nullptr, th::hat, "LOW"},
+            {EqCurve::PEAK, "k_pm", "k_pmhz", "k_pmq", th::snare, "MID"},
+            {EqCurve::HIGH_SHELF, "k_ph", "k_phhz", nullptr, th::clap, "HIGH"}};
+}
+// the PRE EQ's picture adds the SUB SPLIT's line: what is under it goes round the distortion
+std::function<void(Graphics&, Rectangle<float>)> subShade(Processor& p) {
+    return [&p](Graphics& g, Rectangle<float> r) {
+        float xs = pnl::get(p, "k_xsub");
+        if (xs < 30) return;
+        float x = r.getX() + r.getWidth() * (float)(std::log(xs / 20.0) / std::log(1000.0));
+        g.setColour(th::hat.withAlpha(0.10f));
+        g.fillRect(r.getX(), r.getY(), x - r.getX(), r.getHeight());
+        g.setColour(th::hat.withAlpha(0.7f));
+        g.setFont(th::font(11, 2));
+        g.drawText("SUB: ROUND", (int)r.getX() + 2, (int)r.getBottom() - 14, 80, 12, Justification::centredLeft, false);
+    };
+}
+
+Box* preEqBox(Processor& p, int w, int h) {
+    auto* b = new Box();
+    auto* curve = b->add(new EqCurve(p, preBands(), 4 * 48000.0, 15, subShade(p)));
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    knobRow(*b, p, {{"k_eql", "LOW", true}, {"k_eqlhz", "LOW HZ", false}, {"k_eqlq", "LOW Q", false},
+                    {"k_eqm", "MID", true}, {"k_eqmhz", "MID HZ", false}, {"k_eqmq", "MID Q", false},
+                    {"k_eqh", "HIGH", true}, {"k_eqhhz", "HIGH HZ", false}, {"k_eqhq", "HIGH Q", false}}, th::kick, *ks);
+    b->layout = [curve, ks](Box& bx) {
+        int kh = 78, kw = bx.getWidth() / 9;
+        curve->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 4);
+        place(*ks, 0, bx.getHeight() - kh, kw, kh);
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* postEqBox(Processor& p, int w, int h) {
+    auto* b = new Box();
+    auto* curve = b->add(new EqCurve(p, postBands(), 48000.0, 12));
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    knobRow(*b, p, {{"k_pl", "LOW", true}, {"k_plhz", "LOW HZ", false}, {"k_pm", "MID", true}, {"k_pmhz", "MID HZ", false},
+                    {"k_pmq", "MID Q", false}, {"k_ph", "HIGH", true}, {"k_phhz", "HIGH HZ", false}}, th::kick, *ks);
+    b->layout = [curve, ks](Box& bx) {
+        int kh = 78, kw = bx.getWidth() / 7;
+        curve->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 4);
+        place(*ks, 0, bx.getHeight() - kh, kw, kh);
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* distoBox(Processor& p, int w, int h) {
+    auto* b = new Box();
+    auto* curve = b->add(new ShaperCurve(p));
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    knobRow(*b, p, {{"k_drive", "DRIVE", false}, {"k_disto", "DISTO", false}, {"k_tone", "TONE", false}}, th::kick, *ks);
+    // the six types as buttons: each in sight, the one in use lit
+    auto types = std::make_shared<std::vector<Chip*>>();
+    static const char* T[] = {"CLIP", "TANH", "FOLD", "RECT", "TUBE", "CRUSH"};
+    for (int i = 0; i < 6; ++i) {
+        auto* c = b->add(new Chip());
+        c->text = T[i]; c->col = th::kick;
+        c->onClick = [&p, i] { pnl::set(p, "k_type", (float)i); };
+        c->lit = [&p, i] { return (int)pnl::get(p, "k_type") == i; };
+        types->push_back(c);
+    }
+    b->layout = [curve, ks, types](Box& bx) {
+        int kw = 66, right = kw * 3, tw = right / 3;
+        curve->setBounds(0, 0, bx.getWidth() - right - 10, bx.getHeight());
+        int x0 = bx.getWidth() - right;
+        for (int i = 0; i < 6; ++i) (*types)[(size_t)i]->setBounds(x0 + (i % 3) * tw, (i / 3) * 34, tw - 4, 30);
+        place(*ks, x0, 70, kw, jmin(84, bx.getHeight() - 70));
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* subBox(Processor& p, int w, int h) {
+    auto* b = new Box();
+    auto* curve = b->add(new SubCurve(p));
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    knobRow(*b, p, {{"k_xsub", "SUB SPLIT", false}}, th::hat, *ks);
+    b->layout = [curve, ks](Box& bx) {
+        curve->setBounds(0, 0, bx.getWidth() - 74, bx.getHeight());
+        place(*ks, bx.getWidth() - 70, bx.getHeight() / 2 - 42, 70, 84);
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* gainBox(Processor& p, GainCurve::What what, int w, int h) {
+    auto* b = new Box();
+    auto* curve = b->add(new GainCurve(p, what));
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    Selector* on = nullptr;
+    if (what == GainCurve::CROSS) {
+        knobRow(*b, p, {{"x_amt", "AMOUNT", false}, {"x_len", "LENGTH", false}, {"x_ret", "RETURN", false}}, th::kick, *ks);
+        on = b->add(new Selector());
+        on->label = "ON"; on->labelW = 22;
+        on->text = [&p] { return String(lbx::crossOnName((int)pnl::get(p, "x_on"))); };
+        on->step = [&p](int d, bool) { pnl::set(p, "x_on", (float)(((int)pnl::get(p, "x_on") + d + 4) % 4)); };
+    } else if (what == GainCurve::DUCK) knobRow(*b, p, {{"duck", "DEPTH", false}, {"duck_rel", "RELEASE", false}}, th::accent, *ks);
+    else knobRow(*b, p, {{"b_filter", "FILTER", true}, {"b_reso", "RESO", false}}, th::accent, *ks);
+    b->layout = [curve, ks, on](Box& bx) {
+        int kh = 80, kw = 72;
+        curve->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 6);
+        place(*ks, 0, bx.getHeight() - kh, kw, kh);
+        if (on) on->setBounds((int)ks->size() * kw + 10, bx.getHeight() - kh + 22, bx.getWidth() - (int)ks->size() * kw - 10, 32);
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* drumBox(Processor& p, int d, int w, int h) {
+    auto* b = new Box();
+    auto* pic = b->add(new DrumPreview(p, d));
+    static const char* N[3] = {"s", "h", "c"};
+    static const Colour C[3] = {th::snare, th::hat, th::clap};
+    String id(N[d]);
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    for (auto [suffix, name, bip] : {std::tuple{"_level", "LEVEL", false}, std::tuple{"_tune", "TUNE", true}, std::tuple{"_decay", "DECAY", false}, std::tuple{"_tone", "TONE", false}})
+        ks->push_back(b->add(new Knob(p, (id + suffix).toRawUTF8(), name, C[d], bip)));
+    auto* load = b->add(new TextButton("LOAD A SAMPLE"));
+    auto* synth = b->add(new TextButton("SYNTH"));
+    auto chooser = std::make_shared<std::unique_ptr<FileChooser>>();
+    load->onClick = [&p, d, chooser] {
+        *chooser = std::make_unique<FileChooser>("A SAMPLE", File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        (*chooser)->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                                [&p, d](const FileChooser& fc) { if (fc.getResult().existsAsFile()) p.importSample(d + 1, fc.getResult()); });
+    };
+    synth->onClick = [&p, d] { p.clearSample(d + 1); };
+    b->layout = [pic, ks, load, synth](Box& bx) {
+        int kh = 80, kw = 70;
+        pic->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 6);
+        place(*ks, 0, bx.getHeight() - kh, kw, kh);
+        int x = 4 * kw + 8;
+        load->setBounds(x, bx.getHeight() - kh + 8, bx.getWidth() - x, 30);
+        synth->setBounds(x, bx.getHeight() - kh + 44, bx.getWidth() - x, 30);
+    };
+    b->setSize(w, h);
+    return b;
+}
+
+// the signal's way through the kick, drawn (the editor's OUTPUT card)
+class Chain : public Component {
+public:
+    explicit Chain(Processor& p) : proc(p) {}
+    void paint(Graphics& g) override {
+        static const char* S[] = {"OSC + CLICK", "SAMPLE", "PRE EQ", "DRIVE", "DISTO", "TONE", "KICK EQ", "OUT"};
+        int n = 8;
+        float w = (float)getWidth() / (float)n, h = (float)getHeight();
+        bool xs = pnl::get(proc, "k_xsub") >= 30;
+        for (int i = 0; i < n; ++i) {
+            auto r = Rectangle<float>((float)i * w + 3, h * 0.3f, w - 14, h * 0.4f);
+            g.setColour(i >= 2 && i <= 5 ? th::kick.withAlpha(0.25f) : th::panel2);
+            g.fillRoundedRectangle(r, 4);
+            g.setColour(th::ink);
+            g.setFont(th::font(12, 2));
+            g.drawText(S[i], r, Justification::centred, false);
+            if (i < n - 1) { g.setColour(th::dim); g.drawArrow(Line<float>(r.getRight() + 1, r.getCentreY(), r.getRight() + 10, r.getCentreY()), 1.5f, 6, 6); }
+        }
+        if (xs) {   // the lows round the distortion
+            float x0 = 1.5f * w, x1 = 6.5f * w, y = h * 0.86f;
+            g.setColour(th::hat);
+            Path p;
+            p.startNewSubPath(x0, h * 0.7f); p.lineTo(x0, y); p.lineTo(x1, y); p.lineTo(x1, h * 0.72f);
+            g.strokePath(p, PathStrokeType(1.6f));
+            g.setFont(th::font(11, 2));
+            g.drawText("SUB SPLIT: THE LOWS UNDER " + String((int)pnl::get(proc, "k_xsub")) + " Hz GO ROUND, CLEAN",
+                       (int)x0 + 8, (int)y - 13, (int)(x1 - x0), 12, Justification::centredLeft, false);
+        }
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("4x OVERSAMPLED, ANTI-ALIASED", Rectangle<float>(2.0f * w, 0, 4.0f * w - 10, h * 0.28f), Justification::centred, false);
+    }
+private:
+    Processor& proc;
+};
+
+// the KICK editor: every setting in sight, grouped by what it does to the sound
+class KickEditor : public Component {
+public:
+    explicit KickEditor(Processor& p) : proc(p), preview(p, false) {
+        for (auto* c : {&cKick, &cPitch, &cBody, &cClick, &cSample, &cOut, &cPre, &cDist, &cSub, &cPost}) addAndMakeVisible(c);
+        addAndMakeVisible(preview);
+        preset.label = "PRESET"; preset.labelW = 46;
+        preset.text = [this] { int n; return String(lbx::kickPresets(n)[presetIdx].name); };
+        preset.step = [this](int d, bool) { int n; lbx::kickPresets(n); presetIdx = ((presetIdx + d) % n + n) % n; proc.applyKickPreset(presetIdx); };
+        addAndMakeVisible(preset);
+        hear.onClick = [this] { proc.engine.audition.store(0); };
+        addAndMakeVisible(hear);
+        auto mk = [&](std::vector<Knob*>& v, std::initializer_list<KS> ks) {
+            for (auto& k : ks) { v.push_back(new Knob(p, k.id, k.name, th::kick, k.bip)); addAndMakeVisible(v.back()); owned.add(v.back()); }
+        };
+        mk(kPitch, {{"k_tune", "TUNE", false}, {"k_drop", "DROP", false}, {"k_dropms", "DROP TIME", false}});
+        mk(kBody, {{"k_attack", "ATTACK", false}, {"k_decay", "DECAY", false}, {"k_punch", "PUNCH", false}, {"k_body", "BODY", false}});
+        mk(kClick, {{"k_click", "CLICK", false}, {"k_clickhz", "CLICK TONE", false}});
+        mk(kSample, {{"k_smp", "SAMPLE", false}, {"k_smptune", "SMP TUNE", true}});
+        mk(kOut, {{"k_level", "LEVEL", false}});
+        pre.reset(preEqBox(p, 600, 250));
+        dist.reset(distoBox(p, 380, 150));
+        sub.reset(subBox(p, 200, 150));
+        post.reset(postEqBox(p, 600, 170));
+        for (auto* c : {pre.get(), dist.get(), sub.get(), post.get()}) addAndMakeVisible(c);
+        load.onClick = [this] {
+            chooser = std::make_unique<FileChooser>("A KICK SAMPLE", File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+            chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                                 [this](const FileChooser& fc) { if (fc.getResult().existsAsFile()) proc.importSample(0, fc.getResult()); repaint(); });
+        };
+        clearSmp.onClick = [this] { proc.clearSample(0); repaint(); };
+        addAndMakeVisible(load); addAndMakeVisible(clearSmp);
+        setSize(1236, 736);
+    }
+    void resized() override {
+        const int L = 0, LW = 604, R = 616, RW = 620, kw = 66, kh = 80;
+        cKick.setBounds(L, 0, LW, 300);
+        preview.setBounds(L + 10, 34, LW - 20, 256);
+        preset.setBounds(L + LW - 330, 4, 240, 26);
+        hear.setBounds(L + LW - 84, 4, 76, 26);
+        cPitch.setBounds(L, 310, 3 * kw + 20, 124);
+        cBody.setBounds(L + 3 * kw + 28, 310, LW - 3 * kw - 28, 124);
+        cClick.setBounds(L, 444, 2 * kw + 20, 124);
+        cSample.setBounds(L + 2 * kw + 28, 444, LW - 2 * kw - 28, 124);
+        cOut.setBounds(L, 578, LW, 158);
+        place(kPitch, L + 10, 344, kw, kh);
+        place(kBody, cBody.getX() + 10, 344, kw, kh);
+        place(kClick, L + 10, 478, kw, kh);
+        place(kSample, cSample.getX() + 10, 478, kw, kh);
+        load.setBounds(cSample.getX() + 10 + 2 * kw + 8, 480, 150, 28);
+        clearSmp.setBounds(cSample.getX() + 10 + 2 * kw + 8, 514, 150, 28);
+        place(kOut, L + 10, 610, kw, kh + 20);
+        if (!chain) { chain = std::make_unique<Chain>(proc); addAndMakeVisible(*chain); }
+        chain->setBounds(L + kw + 30, 606, LW - kw - 40, 120);
+        cPre.setBounds(R, 0, RW, 300);
+        pre->setBounds(R + 10, 34, RW - 20, 258);
+        cDist.setBounds(R, 310, 398, 190);
+        dist->setBounds(R + 10, 344, 380, 148);
+        cSub.setBounds(R + 406, 310, RW - 406, 190);
+        sub->setBounds(R + 412, 344, RW - 418, 148);
+        cPost.setBounds(R, 510, RW, 226);
+        post->setBounds(R + 10, 544, RW - 20, 184);
+    }
+    void paint(Graphics& g) override {
+        g.setColour(th::dim);
+        g.setFont(th::font(12, 1));
+        auto* s = proc.sampleAt(0);
+        g.drawText(s ? "SAMPLE: " + String(s->name) : String("NO SAMPLE: THE SYNTHESIS ALONE"), cSample.getX() + 10 + 2 * 66 + 8, 548, 230, 14,
+                   Justification::centredLeft, true);
+    }
+private:
+    Processor& proc;
+    KickPreview preview;
+    Card cKick{"THE KICK", th::kick}, cPitch{"PITCH", th::snare}, cBody{"BODY", th::kick}, cClick{"CLICK", th::accent},
+        cSample{"SAMPLE LAYER", th::clap}, cOut{"OUTPUT  -  THE WAY THROUGH", th::accent}, cPre{"PRE EQ  -  INTO THE DISTORTION", th::snare},
+        cDist{"DISTORTION", th::kick}, cSub{"SUB SPLIT", th::hat}, cPost{"KICK EQ  -  AFTER IT", th::clap};
+    Selector preset;
+    TextButton hear{"HEAR"}, load{"LOAD A KICK SAMPLE"}, clearSmp{"SYNTHESIS ONLY"};
+    std::vector<Knob*> kPitch, kBody, kClick, kSample, kOut;
+    OwnedArray<Knob> owned;
+    std::unique_ptr<Component> pre, dist, sub, post, chain;
+    std::unique_ptr<FileChooser> chooser;
+    int presetIdx = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& title, Colour& col) {
+    col = th::kick;
+    if (id == "kick") { title = "KICK"; return std::make_unique<KickEditor>(p); }
+    if (id == "preeq") { title = "PRE EQ  -  THE KICK INTO ITS DISTORTION"; return std::unique_ptr<Component>(preEqBox(p, 640, 330)); }
+    if (id == "kickeq") { title = "KICK EQ  -  AFTER THE DISTORTION"; return std::unique_ptr<Component>(postEqBox(p, 600, 300)); }
+    if (id == "disto") { title = "DISTORTION"; return std::unique_ptr<Component>(distoBox(p, 560, 260)); }
+    if (id == "sub") { col = th::hat; title = "SUB SPLIT"; return std::unique_ptr<Component>(subBox(p, 520, 230)); }
+    if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
+    if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
+    if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    static const char* DN[3] = {"snare", "hat", "clap"};
+    static const char* DT[3] = {"SNARE", "HAT", "CLAP"};
+    static const Colour DC[3] = {th::snare, th::hat, th::clap};
+    for (int d = 0; d < 3; ++d)
+        if (id == DN[d]) { col = DC[d]; title = DT[d]; return std::unique_ptr<Component>(drumBox(p, d, 470, 290)); }
+    return nullptr;
+}

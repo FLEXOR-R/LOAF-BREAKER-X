@@ -35,6 +35,19 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
 - Breaks: Resources/breaks/bN.wav and index.txt (`n|NAME|BPM|BARS`), from the firmware's bank (AMEN10 135, UPDOWN
   165, AMEN19 172, FOCUZ 175, DETEST 175, AMEN14 175).
 
+The floating windows and the KICK editor (7 Dec 2026, FLEXOR: "des boutons ... je clique dessus et ça m'ouvre une
+petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fenêtres intéressantes ... des visuels sur
+les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
+suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
+title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
+kickeq disto sub cross duck filter snare hat clap. Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
+the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
+Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
+envelope over the kick, DUCK's, the DJ filter's response), DrumPreview. KickEditor (1236 x 736): THE KICK, PITCH,
+BODY, CLICK, SAMPLE LAYER, OUTPUT (the way through drawn), PRE EQ, DISTORTION (the six types as buttons), SUB SPLIT,
+KICK EQ. The main KICK panel: nine knobs, the kick small, LEVEL, PRE EQ DISTO SUB KICK EQ, EDIT KICK; MIX: DUCK CROSS
+FILTER; a drum's name its window. lbx_snap opens each; lbx_shots draws each (08_panel_*).
+
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 
