@@ -1007,7 +1007,26 @@ void Main::padMenu(int i) {
     m.addSeparator();
     m.addItem(1 + lbx::PF_NONE, "NOTHING", true, fn == lbx::PF_NONE);
     m.addItem(1000, "LATCH (a press on, a press off)", true, proc.padLatch[i]);
+    // the function's own settings (the FM-1's held key's knobs), for every key that has it
+    auto choice = [&](const char* title, const char* id, int base, std::initializer_list<const char*> names) {
+        PopupMenu sm;
+        int cur = (int)proc.params.getRawParameterValue(id)->load(), k = 0;
+        for (auto* nm : names) { sm.addItem(base + k, nm, true, cur == k); ++k; }
+        m.addSubMenu(title, sm);
+    };
+    if (fn == lbx::PF_R8 || fn == lbx::PF_R16 || fn == lbx::PF_R32) choice("THE ROLLS START", "r_start", 1100, {"ON THE NEXT 16TH", "AT ONCE", "ON THE NEXT 8TH", "ON THE NEXT BEAT"});
+    if (fn == lbx::PF_KBR) choice("KILL BREAK", "kbr_mode", 1200, {"CUT", "FADE (A QUARTER BAR)"});
+    if (fn == lbx::PF_KIL) {
+        choice("LINK TO AN FX SLOT", "kil_link", 1300, {"OFF", "FX 1", "FX 2", "FX 3", "FX 4"});
+        choice("THE LINKED SLOT", "kil_lmode", 1400, {"OFF WHILE THE KICKS ARE KILLED", "ON ONLY WHILE THEY ARE"});
+    }
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(pads[i]), [this, i](int r) {
+        auto setP = [this](const char* id, int v) { if (auto* q = proc.params.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1((float)v)); };
+        if (r >= 1100 && r < 1500) {
+            static const char* IDS[4] = {"r_start", "kbr_mode", "kil_link", "kil_lmode"};
+            setP(IDS[r / 100 - 11], r % 100);
+            return;
+        }
         if (r == 1000) proc.setPadLatch(i, !proc.padLatch[i]);
         else if (r >= 1 && r <= lbx::PF_N) { proc.setPadFn(i, r - 1); say("KEY " + String(i + 1) + ": " + lbx::padLong(r - 1)); }
         else return;

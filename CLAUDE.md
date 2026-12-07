@@ -66,6 +66,12 @@ The black keys (7 Dec 2026, the FM-1's BKF_*, rethought): Engine.h `PadFn` (PF_R
 (Dsp.h DubDelay, 3/16, crossed), BMX (BREAK MIX as ALWAYS), X2 X4 TRI (the kicks: odd steps, every step, 8th-note
 triplets from the next beat), and the edges: HLF (the voice playing runs on at 0.5, the steps quiet: `breakHeld`, as the
 firmware's 7 Dec fix), VNL (down to 0 over a beat, back in 80 ms), FRZ (the place taken, played again every half 16th).
+The keys' settings (7 Dec 2026, the FM-1's held keys' knobs): MixParams rollStart (RS_GRID the step after, RS_NOW
+from `pos` at the press, RS_8TH / RS_BEAT: armed, the break holding, until ps % 2 / % 4), kbrMode (KB_CUT: brk.stop at
+the press and the steps silent, `kbCut`; KB_FADE: `kbG` down over a quarter bar, the break running on, back in 5 ms),
+kilLink 1..4 / kilLinkMode (FxUnit::setGate: the slot faded over 10 ms, off while the kicks are killed or on only
+then). Parameters r_start kbr_mode kil_link kil_lmode; the key's right-click menu shows those of its function.
+
 The ARP's effects as keys (7 Dec 2026): PF_RISE .. PF_BOOM, Arp.h `ArpBank` on the break (render, before DUB): RISE a
 highpass 20 Hz - 2 kHz over the bar held and back over a quarter bar let go (the FM-1's RETURN), DIVE a lowpass 20 kHz
 - 200 Hz, RADIO two bandpasses at 1.2 kHz driven, JET a flanger, PAN on the 8ths, BOOM +9 dB at 110 Hz; 5 ms fades;

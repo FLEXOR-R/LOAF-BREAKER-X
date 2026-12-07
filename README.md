@@ -48,7 +48,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,
   triplets), CHS (CHAOS on / off), and the ARP's effects on the break: RISE (a highpass climbing over a bar,
   back over a quarter once let go), DIVE, RADIO, JET, PAN, BOOM. Each held, or latched (a press on, a press off: TRI X4
-  X2 CHS KIL KBR to start; the keys as the FM-1's FLEXOR LAYOUT); MIDI notes 16-27 hold keys
+  X2 CHS KIL KBR to start; the keys as the FM-1's FLEXOR LAYOUT). A key's right click has its function's settings: when the rolls start (the next 16th, at
+  once, the next 8th, the next beat), KILL BREAK's CUT or FADE, KIL's LINK to an FX slot (off while the kicks are
+  killed, or on only then: the break's bass kept when the kicks go); MIDI notes 16-27 hold keys
   1-12 from the DAW. With the break's DJ filter and the DUCK.
 - **Clean at any speed**: breaks are read through a windowed sinc whose cutoff follows the speed (sped up or pitched
   up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a

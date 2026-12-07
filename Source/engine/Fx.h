@@ -71,6 +71,7 @@ class FxUnit {
 public:
     void prepare(float sampleRate) {
         fs = sampleRate;
+        gK = 1.0f - std::exp(-1.0f / (0.01f * fs));
         float sc = fs / 48000.0f;
         static const int FDN[8] = {1427, 1723, 2011, 2347, 2671, 3023, 3359, 3733};
         for (int i = 0; i < 8; ++i) rv[i].init((int)(FDN[i] * sc * 1.6f) + 8);
@@ -87,6 +88,7 @@ public:
         pre.clear(); dlL.clear(); dlR.clear(); chL.clear(); chR.clear();
         for (auto& v : rvLp) v = 0;
         fbL = fbR = 0; env = 0; lfo = 0; lastType = -1;
+        gNow = gTarget;
         for (int i = 0; i < 6; ++i) phL[i] = phR[i] = 0;
         fL.reset(); fR.reset(); dtL.reset(); dtR.reset();
     }
@@ -111,11 +113,15 @@ public:
         default: break;
         }
     }
-    bool active() const { return on; }
+    bool active() const { return on && (gNow > 0.0f || gTarget > 0.0f); }
+    // KIL's LINK: the slot faded out (0) or back (1) over 10 ms
+    void setGate(float g) { gTarget = g; }
     // in place on L / R
     void run(float* L, float* R, int n) {
-        if (!on) return;
+        if (!active()) return;
         for (int i = 0; i < n; ++i) {
+            if (gNow != gTarget) { gNow += (gTarget - gNow) * gK; if (std::fabs(gTarget - gNow) < 1e-5f) gNow = gTarget; }
+            float mx = slot.mix * gNow;
             float l = L[i], r = R[i], wl = l, wr = r;
             switch (slot.type) {
             case FX_REVERB: reverb(l, r, wl, wr); break;
@@ -128,8 +134,8 @@ public:
             }
             // REVERB, DELAY, CHORUS are sends (the dry stays whole, the wet added); the others cross-fade
             bool send = slot.type == FX_REVERB || slot.type == FX_DELAY || slot.type == FX_CHORUS;
-            if (send) { L[i] = l + slot.mix * wl; R[i] = r + slot.mix * wr; }
-            else { L[i] = l + slot.mix * (wl - l); R[i] = r + slot.mix * (wr - r); }
+            if (send) { L[i] = l + mx * wl; R[i] = r + mx * wr; }
+            else { L[i] = l + mx * (wl - l); R[i] = r + mx * (wr - r); }
         }
     }
     float compGainDb() const { return grDb; }   // (the window)
@@ -235,6 +241,7 @@ private:
     BiquadT<double> dtL, dtR;
     Svf fL, fR;
     float phL[6] = {}, phR[6] = {}, fbL = 0, fbR = 0, env = 0, grDb = 0;
+    float gNow = 1, gTarget = 1, gK = 0.002f;
 };
 
 }  // namespace lbx

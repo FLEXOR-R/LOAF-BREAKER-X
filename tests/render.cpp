@@ -423,6 +423,7 @@ int main(int argc, char** argv) {
         double p16 = fs * 60.0 / 120.0 / 4.0;
         ChaosParams chp;   // CHAOS for runLive (off)
         bool chKey = false;
+        std::function<void(MixParams&)> mixSet;   // more settings for runLive
         auto runLive = [&](const char* brkLane, uint32_t mask, int fromStep, int toStep, std::vector<float>& out, const char* kickLane = nullptr) {
             auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
@@ -430,7 +431,9 @@ int main(int argc, char** argv) {
             if (kickLane) lane(p, L_KICK, kickLane);
             g->queue.push(0, p); g->wantBreak.store(&rb);
             KickParams k = dry; k.decayMs = 8; k.tune = 400; g->setKick(k);
-            MixParams m = quiet; m.master = 0.5f; m.duck = 0; m.chaos = chp; m.chaosOnKey = chKey; g->setMix(m);
+            MixParams m = quiet; m.master = 0.5f; m.duck = 0; m.chaos = chp; m.chaosOnKey = chKey;
+            if (mixSet) mixSet(m);
+            g->setMix(m);
             Transport t = h120;
             out.clear();
             for (int b = 0; b < (int)(p16 * 32 / 256); ++b) {
@@ -480,6 +483,40 @@ int main(int argc, char** argv) {
         float e0 = std::fabs(at(ref, 3.5)), e1 = std::fabs(at(x, 3.5));
         std::printf("DUB: 3/16 after a slice, without %.4f, with %.3f\n", e0, e1);
         CHECK(e0 < 0.001f && e1 > 0.01f, "DUB threw nothing");
+        // the rolls' START: R16 pressed at 5.3; NEXT 16TH from 6, NEXT BEAT from 8 (the slice before ringing on till then),
+        // NOW at once (slice 5 again from its start)
+        auto rollFrom = [&](int rs, std::vector<float>& o) { mixSet = [rs](MixParams& m) { m.rollStart = rs; }; runLive(loop, pfBit(PF_R16), 5.3, 12, o); mixSet = nullptr; };
+        rollFrom(RS_GRID, x);
+        float g7 = where(x, 7.5);
+        rollFrom(RS_BEAT, x);
+        float b6 = where(x, 6.5), b9 = where(x, 9.5);
+        rollFrom(RS_NOW, x);
+        float n55 = where(x, 5.8);
+        std::printf("roll START: NEXT 16TH at 7.5 plays %.2f; NEXT BEAT at 6.5 %.2f, at 9.5 %.2f; NOW at 5.8 %.2f\n", g7, b6, b9, n55);
+        CHECK(std::fabs(g7 - 6.5f) < 0.3f && std::fabs(b6 - 6.5f) < 0.3f && std::fabs(b9 - 8.5f) < 0.3f && std::fabs(n55 - 5.5f) < 0.35f, "the rolls' START");
+        // KILL BREAK as a FADE: going down over a quarter bar, the break running on underneath; CUT: silent, then from the grid
+        mixSet = [](MixParams& m) { m.kbrMode = KB_FADE; };
+        runLive(loop, pfBit(PF_KBR), 8, 16, x);
+        mixSet = nullptr;
+        float fHalf = where(x, 9.0) / 9.0f, fGone = std::fabs(at(x, 13.0)), fBack = where(x, 16.5);
+        runLive(loop, pfBit(PF_KBR), 8, 16, x);
+        float cGone = std::fabs(at(x, 8.5));
+        std::printf("KBR FADE: at 9 %.2f of the level, at 13 %.4f, let go at 16.5 the break at %.2f; CUT at 8.5 %.4f\n", fHalf, fGone, fBack, cGone);
+        CHECK(fHalf > 0.3f && fHalf < 0.95f && fGone < 1e-4f && std::fabs(fBack - 16.5f) < 0.3f && cGone < 1e-4f, "KILL BREAK's modes");
+        // KIL's LINK: a reverb on the break off while the kicks are killed (OFF WHILE KILLED), on only then (ON WHILE KILLED)
+        auto linked = [&](int mode, std::vector<float>& o) {
+            mixSet = [mode](MixParams& m) { m.fx[0].type = FX_REVERB; m.fx[0].target = FT_BREAK; m.fx[0].mix = 0.6f; m.kilLink = 1; m.kilLinkMode = mode; };
+            runLive(loop, pfBit(PF_KIL), 8, 16, o);
+            mixSet = nullptr;
+        };
+        runLive(loop, 0, 0, 0, ref);
+        auto diffAt = [&](const std::vector<float>& o, double st) { double d = 0; size_t a = (size_t)(st * p16) + (size_t)lat; for (size_t i = a; i < a + 500; ++i) d += std::fabs(o[i] - ref[i]); return d / 500; };
+        linked(0, x);
+        double off12 = diffAt(x, 12.5), off20 = diffAt(x, 20.5);
+        linked(1, x);
+        double on4 = diffAt(x, 4.5), on12 = diffAt(x, 12.5);
+        std::printf("KIL LINK: a reverb off while killed: %.5f (killed) %.4f (not); on only then: %.5f (not) %.4f (killed)\n", off12, off20, on4, on12);
+        CHECK(off12 < 1e-6 && off20 > 1e-3 && on4 < 1e-6 && on12 > 1e-3, "KIL's LINK");
         // the kicks: X2, X4, TRI on a pattern with one kick a bar
         auto kicks = [&](uint32_t mask) {
             std::vector<float> o;

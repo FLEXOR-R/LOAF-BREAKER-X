@@ -122,7 +122,14 @@ struct MixParams {
     ChaosParams chaos;
     bool chaosOnKey = false;
     FxSlot fx[4];   // the FX chain (Fx.h), in order
+    // the black keys' settings (the FM-1's): when a roll starts (RS_*), KILL BREAK's way (KB_*), KIL's LINK to an FX slot
+    int rollStart = 0;
+    int kbrMode = 0;
+    int kilLink = 0;       // 0 OFF, 1..4 the slot
+    int kilLinkMode = 0;   // 0 the slot off while the kicks are killed, 1 on only then
 };
+enum RollStart { RS_GRID, RS_NOW, RS_8TH, RS_BEAT, RS_N };
+enum KbrMode { KB_CUT, KB_FADE, KB_N };
 enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
 inline const char* bmActiveName(int i) {
     static const char* N[BM_N] = {"OFF", "WITH KICK", "NO KICK", "ALWAYS", "ON KICK", "ON 5+13"};
@@ -269,7 +276,7 @@ public:
                 if (std::ceil(dt - 1e-9) >= n - i) { render(i, n - i); pos += (n - i) * per; break; }
                 int m = std::max(0, (int)std::ceil(dt - 1e-9));
                 if (m > 0) { render(i, m); i += m; pos += m * per; }
-                if (tFrz <= t) { if (!kbNow) brk.playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
+                if (tFrz <= t) { if (!kbCut) brk.playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
                 else if (tTri <= t) { drumHit(0, 0.85f, false, 0.0f); triAt += 4.0 / 3.0; }   // TRI: an 8th triplet
                 else if (tEv <= tStep && tEv <= tRoll) fireEvent();
                 else if (tRoll <= tStep) rollHit();
@@ -282,6 +289,7 @@ public:
         bool kSt = false, anyMix = false;
         for (int s = 0; s < 4; ++s) {
             fxu[s].set(mix.fx[s], bpm);
+            fxu[s].setGate(mix.kilLink == s + 1 ? ((mix.kilLinkMode == 0) == kkNow ? 0.0f : 1.0f) : 1.0f);   // KIL's LINK
             if (!fxu[s].active()) continue;
             switch (mix.fx[s].target) {
             case FT_BREAK: fxu[s].run(bufL.data(), bufR.data(), n); break;
@@ -336,7 +344,7 @@ private:
         Ev e = ev[0];
         for (int i = 1; i < nEv; ++i) ev[i - 1] = ev[i];
         --nEv;
-        if (e.kind == 4) { if (!kbNow && handSlice < 0 && rollNow == 0 && !breakHeld()) { brk.play(e.slice, 0.0f, e.o); crossBreak(e.slice); } }
+        if (e.kind == 4) { if (!kbCut && handSlice < 0 && rollNow == 0 && !breakHeld()) { brk.play(e.slice, 0.0f, e.o); crossBreak(e.slice); } }
         else drumHit(e.kind, e.vel, e.open, e.pitch);
     }
     void drumHit(int d, float vel, bool open, float pitch) {
@@ -469,14 +477,15 @@ private:
         const Step& fxs = P.at(L_BFX, ps);
         int fx = fxs.v && fxs.v < BFX_N && chance(fxs) ? (int)fxs.v : (int)BFX_NONE;
         if (rollNow > 0) {
-            if (rollAt < 0) {
+            if (rollAt < 0) {   // armed: it begins on this step, or waits (the break holding) for the next 8th or beat
+                if ((mix.rollStart == RS_8TH && ps % 2) || (mix.rollStart == RS_BEAT && ps % 4)) return;
                 rollSlice = sl >= 0 ? sl : brk.sliceSounding() >= 0 ? brk.sliceSounding() : loopSlice;
                 rollAt = t16;
             }
             return;   // rollHit plays it
         }
         rollAt = -1;
-        if (kbNow || sl == -2) { brk.stop(); return; }
+        if (kbCut || sl == -2) { brk.stop(); return; }
         if (breakHeld()) return;   // HALF SPEED, VINYL, FREEZE hold the break as it is
         if (rndNow && sl >= 0) sl = (int)((rng.next() * 0.5f + 0.5f) * (float)ns) % ns;   // RANDOM: any slice
         if (hold && atStart) { if (fx) brk.fxNow(fx, stepLen); return; }
@@ -511,7 +520,7 @@ private:
     void rollHit() {
         int r = rollNow;
         if (r <= 0) { rollAt = -1; return; }
-        if (!kbNow) brk.play(rollSlice);
+        if (!kbCut) brk.play(rollSlice);
         double len = r == 1 ? 2.0 : r == 2 ? 1.0 : 0.5;
         rollAt += len;
     }
@@ -521,6 +530,14 @@ private:
         absT += m;
         for (Drum& d : drum) d.render(bufDL.data() + i, bufDR.data() + i, m);
         brk.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
+        bool kbFade = kbNow && mix.kbrMode == KB_FADE;
+        if (kbFade || kbG < 1.0f) {   // KILL BREAK as a FADE: out over a quarter of a bar, back in 5 ms (CUT stops it outright)
+            float down = (float)(per / 4.0), up = 1.0f / (0.005f * fs);
+            for (int j = i; j < i + m; ++j) {
+                kbG = kbFade ? std::max(0.0f, kbG - down) : std::min(1.0f, kbG + up);
+                bufL[(size_t)j] *= kbG; bufR[(size_t)j] *= kbG;
+            }
+        }
         // the DJ filter: left a lowpass from 20 kHz down, right a highpass from 20 Hz up
         float f = mix.brkFilter;
         if (std::fabs(f) > 0.02f || std::fabs(fltSm) > 0.02f) {
@@ -572,10 +589,19 @@ private:
         prevLive = lm;
         liveNow.store(lm);
         auto has = [lm](int f) { return (lm & pfBit(f)) != 0; };
-        int r = roll.load();
+        int r = roll.load(), wasRoll = rollNow;
         rollNow = r ? r : has(PF_R32) ? 3 : has(PF_R16) ? 2 : has(PF_R8) ? 1 : 0;
+        if (rollNow > 0 && wasRoll == 0 && mix.rollStart == RS_NOW && running && !kbCut) {   // NOW: from where the break is
+            int sd = brk.sliceSounding();
+            const Break* b = brk.get();
+            rollSlice = sd >= 0 ? sd : (int)std::floor(pos) % std::max(1, b ? b->slices() : 32);
+            rollAt = pos;
+        }
         kkNow = killKick.load() || has(PF_KIL);
         kbNow = killBreak.load() || has(PF_KBR);
+        bool wasCut = kbCut;
+        kbCut = kbNow && mix.kbrMode == KB_CUT;
+        if (kbCut && !wasCut) brk.stop();   // CUT: out at the press
         revNow = has(PF_REV); gatNow = has(PF_GAT); dubNow = has(PF_DUB); rndNow = has(PF_RND); bmxNow = has(PF_BMX);
         x2Now = has(PF_X2); x4Now = has(PF_X4); chsNow = has(PF_CHS);
         arpOn = 0;
@@ -621,6 +647,8 @@ private:
     uint32_t prevLive = 0;
     int rollNow = 0;
     bool chsNow = false;
+    bool kbCut = false;
+    float kbG = 1.0f;
     bool kkNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1;
