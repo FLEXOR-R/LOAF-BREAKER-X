@@ -165,16 +165,19 @@ inline float bmGain(float db) { return db <= -29.9f ? 0.0f : std::pow(10.0f, db 
 enum PadFn {
     PF_NONE, PF_R8, PF_R16, PF_R32, PF_REV, PF_HLF, PF_FRZ, PF_GAT, PF_VNL, PF_DUB, PF_RND,
     PF_KIL, PF_KBR, PF_X2, PF_X4, PF_TRI, PF_BMX, PF_CHS,
-    PF_RISE, PF_DIVE, PF_RADIO, PF_JET, PF_PAN, PF_BOOM, PF_BLD, PF_SHR, PF_N
+    PF_RISE, PF_DIVE, PF_RADIO, PF_JET, PF_PAN, PF_BOOM, PF_BLD, PF_SHR,
+    PF_CRUSH, PF_LOFI, PF_DIST, PF_RING, PF_CHOP, PF_PUMP, PF_N   // (32: the live masks' bits are full; another needs 64 bits)
 };
+static_assert(PF_N <= 32, "the live masks (pfBit) are 32 bits");
 inline const char* padShort(int f) {
-    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX", "CHS", "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM", "BLD", "SHR"};
+    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX", "CHS", "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM", "BLD", "SHR", "CRUSH", "LO-FI", "DIST", "RING", "CHOP", "PUMP"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 inline const char* padLong(int f) {
     static const char* N[PF_N] = {"NOTHING", "ROLL 1/8", "ROLL 1/16", "ROLL 1/32", "REVERSE", "HALF SPEED", "FREEZE", "GATE", "VINYL STOP",
                                   "DUB ECHO", "RANDOM SLICES", "KILL KICK", "KILL BREAK", "KICKS X2", "KICKS X4", "KICKS TRIPLETS", "BREAK MIX ON", "CHAOS ON / OFF",
-                                  "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM", "BUILD AND DROP", "SHRED (A FILL AT THE BAR'S END)"};
+                                  "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM", "BUILD AND DROP", "SHRED (A FILL AT THE BAR'S END)",
+                                  "CRUSH", "LO-FI", "DISTORTION", "RING", "CHOP (32NDS)", "PUMP (THE ARP'S DUCK)"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 constexpr uint32_t pfBit(int f) { return 1u << f; }
@@ -671,7 +674,7 @@ private:
             }
         }
         // the ARP's effects on the break (RISE DIVE RADIO JET PAN BOOM), as their keys hold them
-        arp.run(bufL.data() + i, bufR.data() + i, m, arpOn, per);
+        arp.run(bufL.data() + i, bufR.data() + i, m, arpOn, per, pos);
         // DUB: the break thrown into the echo (3/16) while held, its tail ringing on
         dub.run(bufL.data() + i, bufR.data() + i, m, dubNow ? 1.0f : 0.0f, (float)(3.0 / per));
     }
@@ -770,7 +773,7 @@ private:
         revNow = has(PF_REV); gatNow = has(PF_GAT); dubNow = has(PF_DUB); rndNow = has(PF_RND); bmxNow = has(PF_BMX);
         x2Now = has(PF_X2); x4Now = has(PF_X4); chsNow = has(PF_CHS);
         arpOn = 0;
-        for (int a = 0; a < AX_N; ++a) if (has(PF_RISE + a)) arpOn |= 1u << a;
+        for (int a = 0; a < AX_N; ++a) if (has(a < 6 ? PF_RISE + a : PF_CRUSH + (a - 6))) arpOn |= 1u << a;
         // BUILD: a press (or the window's) arms it, another calls it off before it starts
         if ((on & pfBit(PF_BLD)) || buildAsk.exchange(false)) {
             if (bState == 0 && running) bState = 1;

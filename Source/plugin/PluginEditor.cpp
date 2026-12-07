@@ -1024,7 +1024,8 @@ static Colour padCol(int f) {
         case lbx::PF_KIL: case lbx::PF_X2: case lbx::PF_X4: case lbx::PF_TRI: case lbx::PF_BLD: return th::kick;
         case lbx::PF_SHR: return th::snare;
         case lbx::PF_BMX: case lbx::PF_CHS: return th::snare;
-        case lbx::PF_RISE: case lbx::PF_DIVE: case lbx::PF_RADIO: case lbx::PF_JET: case lbx::PF_PAN: case lbx::PF_BOOM: return th::fx;
+        case lbx::PF_RISE: case lbx::PF_DIVE: case lbx::PF_RADIO: case lbx::PF_JET: case lbx::PF_PAN: case lbx::PF_BOOM:
+        case lbx::PF_CRUSH: case lbx::PF_LOFI: case lbx::PF_DIST: case lbx::PF_RING: case lbx::PF_CHOP: case lbx::PF_PUMP: return th::fx;
         case lbx::PF_NONE: return th::dim;
         default: return th::hat;
     }
@@ -1049,7 +1050,8 @@ void Main::padMenu(int i) {
     };
     group("ROLLS", {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32});
     group("THE BREAK", {lbx::PF_REV, lbx::PF_HLF, lbx::PF_FRZ, lbx::PF_GAT, lbx::PF_VNL, lbx::PF_DUB, lbx::PF_RND, lbx::PF_CHS, lbx::PF_KBR, lbx::PF_BMX});
-    group("THE ARP'S EFFECTS (ON THE BREAK)", {lbx::PF_RISE, lbx::PF_DIVE, lbx::PF_RADIO, lbx::PF_JET, lbx::PF_PAN, lbx::PF_BOOM});
+    group("THE ARP'S EFFECTS (ON THE BREAK)", {lbx::PF_RISE, lbx::PF_DIVE, lbx::PF_RADIO, lbx::PF_JET, lbx::PF_PAN, lbx::PF_BOOM,
+                                               lbx::PF_CRUSH, lbx::PF_LOFI, lbx::PF_DIST, lbx::PF_RING, lbx::PF_CHOP, lbx::PF_PUMP});
     group("THE KICK", {lbx::PF_KIL, lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI});
     group("THE TRACK", {lbx::PF_BLD, lbx::PF_SHR});
     m.addSeparator();

@@ -121,6 +121,27 @@ struct Down {
     void reset() { std::fill(buf, buf + 2 * L, 0.0f); pos = 0; }
 };
 using Down4 = Down<4>;
+// 1x up to R x: the same Kaiser lowpass on the samples stuffed with zeros, worked out by phase (the ARP's DIST and CRUSH
+// run at 2x between this and a Down<2>)
+template <int R>
+struct Up {
+    static constexpr int L = 32 * R - 1, N = (L + R - 1) / R;
+    float h[L];
+    float buf[2 * N] = {};
+    int pos = 0;
+    Up() { Down<R> d; for (int i = 0; i < L; ++i) h[i] = d.h[i] * (float)R; }
+    void run(float x, float* y) {   // y[0..R-1], oldest first
+        buf[pos] = buf[pos + N] = x;
+        pos = pos + 1 == N ? 0 : pos + 1;
+        const float* p = buf + pos;   // the last N inputs, oldest first: p[N - 1] the newest
+        for (int ph = 0; ph < R; ++ph) {
+            float acc = 0;
+            for (int k = 0; ph + k * R < L; ++k) acc += h[ph + k * R] * p[N - 1 - k];
+            y[ph] = acc;
+        }
+    }
+    void reset() { std::fill(buf, buf + 2 * N, 0.0f); pos = 0; }
+};
 
 // a fixed delay of up to N samples (stereo or mono pairs of them)
 template <int N>

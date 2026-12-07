@@ -82,8 +82,11 @@ then). Parameters r_start kbr_mode kil_link kil_lmode; the key's right-click men
 
 The ARP's effects as keys (7 Dec 2026): PF_RISE .. PF_BOOM, Arp.h `ArpBank` on the break (render, before DUB): RISE a
 highpass 20 Hz - 2 kHz over the bar held and back over a quarter bar let go (the FM-1's RETURN), DIVE a lowpass 20 kHz
-- 200 Hz, RADIO two bandpasses at 1.2 kHz driven, JET a flanger, PAN on the 8ths, BOOM +9 dB at 110 Hz; 5 ms fades;
-none on: untouched. The processor: `padFn[12]` / `padLatch[12]` (the FM-1's FLEXOR LAYOUT: R8 R16 R32 DUB RISE TRI X4
+- 200 Hz, RADIO two bandpasses at 1.2 kHz driven, JET a flanger, PAN on the 8ths, BOOM +9 dB at 110 Hz; then (7 Dec,
+the rule) CRUSH (32 levels, a rounded staircase) and DIST (tanh 5x) at 4x between Dsp.h's `Up<R>` and Down<R>, ADAA1
+(-70 / -72 dB on a 2 kHz sine; 2x was -66), LO-FI (140 Hz - 3.4 kHz, a 0.7 Hz wobble), RING (523 Hz), CHOP (32nds),
+PUMP (the ARP's DUCK: down at each beat, back over it, from the engine's `pos`); 5 ms fades; none on: untouched. PF_*
+is 32 now: the live masks' bits are full (static_assert), another function needs 64-bit masks. The processor: `padFn[12]` / `padLatch[12]` (the FM-1's FLEXOR LAYOUT: R8 R16 R32 DUB RISE TRI X4
 X2 GAT CHS KIL KBR; TRI X4 X2 CHS KIL KBR latched), the
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the

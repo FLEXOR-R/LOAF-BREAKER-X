@@ -743,7 +743,7 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < N; i += 256) {
                 int m = (int)std::min<size_t>(256, N - i);
                 double t = (double)i / fs;
-                a.run(L.data() + i, R.data() + i, m, t >= fromS && t < toS ? 1u << fx : 0u, per);
+                a.run(L.data() + i, R.data() + i, m, t >= fromS && t < toS ? 1u << fx : 0u, per, (double)i * per);
             }
         };
         auto band = [&](const std::vector<float>& x, double t, float lo, float hi) {   // dB in a band, 100 ms from t
@@ -777,6 +777,30 @@ int main(int argc, char** argv) {
         CHECK(e1 * e2 < 0, "PAN");
         CHECK(boom > 5, "BOOM");
         CHECK(jetMoves, "JET");
+        // the six more: each changes the break; CHOP silent on each 32nd's second half; PUMP down at the beat; CRUSH and
+        // DIST at 2x: a 1997.3 Hz sine through them, what lies between its harmonics
+        runArp(AX_CHOP, 0.1, 2.3, L, R);
+        double half32 = 60.0 / 120.0 / 8.0;   // a 32nd at 120 BPM
+        float chOn = 0, chOff = 0;
+        for (size_t i = (size_t)(1.0 * fs); i < (size_t)(1.0 * fs) + 200; ++i) chOn += std::fabs(L[i]);
+        for (size_t i = (size_t)((1.0 + half32 + 0.004) * fs); i < (size_t)((1.0 + half32 + 0.004) * fs) + 200; ++i) chOff += std::fabs(L[i]);
+        runArp(AX_PUMP, 0.1, 2.3, L, R);
+        double pBeat = band(L, 1.0, 40, 16000) - band(in, 1.0, 40, 16000), pLate = band(L, 1.35, 40, 16000) - band(in, 1.35, 40, 16000);
+        int moved6 = 0;
+        for (int fx = AX_CRUSH; fx < AX_N; ++fx) { runArp(fx, 0.1, 2.3, L, R); double d = 0; for (size_t i = (size_t)fs; i < (size_t)fs + 4800; ++i) d += std::fabs(L[i] - in[i]); moved6 += d > 1.0; }
+        auto sineThrough = [&](int fx) {
+            ArpBank a; a.prepare(fs);
+            std::vector<float> l((size_t)fs), r;
+            for (size_t i = 0; i < l.size(); ++i) l[i] = 0.5f * std::sin(2 * kPi * 1997.3f * (float)i / fs);
+            r = l;
+            for (size_t i = 0; i < l.size(); i += 256) a.run(l.data() + i, r.data() + i, (int)std::min<size_t>(256, l.size() - i), 1u << fx, per, 0);
+            return inharmonicDb(std::vector<float>(l.begin() + 20000, l.begin() + 20000 + 8192), fs, 1997.3f);
+        };
+        float aCrush = sineThrough(AX_CRUSH), aDist = sineThrough(AX_DIST);
+        std::printf("ARP keys, six more: %d of 6 change the break; CHOP on %.1f off %.3f; PUMP at the beat %.1f dB, later %.1f; aliasing CRUSH %.1f dB, DIST %.1f dB\n",
+                    moved6, chOn, chOff, pBeat, pLate, aCrush, aDist);
+        CHECK(moved6 == 6 && chOff < 0.05f * chOn && pBeat < -6 && pLate > pBeat + 3, "the ARP's six more");
+        CHECK(aCrush < -68 && aDist < -68, "CRUSH / DIST fold back");   // (at 4x: -70 and -72 here)
     }
 
     // DRUM FILTER: the hats on every step, the drums' lowpass far down takes them off (-20 dB or more), open as before

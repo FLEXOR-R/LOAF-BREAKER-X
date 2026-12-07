@@ -75,7 +75,7 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   R32 (rolls), REV, HLF (half speed, the break crawls on), FRZ (the place frozen), GAT, VNL (vinyl stop), DUB (a 3/16
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,
   triplets), CHS (CHAOS on / off), and the ARP's effects on the break: RISE (a highpass climbing over a bar,
-  back over a quarter once let go), DIVE, RADIO, JET, PAN, BOOM. Each held, or latched (a press on, a press off: TRI X4
+  back over a quarter once let go), DIVE, RADIO, JET, PAN, BOOM, CRUSH, LO-FI, DIST, RING, CHOP, PUMP (the ARP's DUCK). Each held, or latched (a press on, a press off: TRI X4
   X2 CHS KIL KBR to start; the keys as the FM-1's FLEXOR LAYOUT). A key's right click has its function's settings: when the rolls start (the next 16th, at
   once, the next 8th, the next beat), KILL BREAK's CUT or FADE, KIL's LINK to an FX slot (off while the kicks are
   killed, or on only then: the break's bass kept when the kicks go); MIDI notes 16-27 hold keys
