@@ -116,6 +116,17 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
     f("x_ret", "Cross Return", 2.0f, 200.0f, 40.0f, 40.0f, "ms");
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"x_on", 1}, "Cross On", StringArray{"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}, 0));
+    // the FX chain: four slots, all empty to start
+    for (int i = 1; i <= 4; ++i) {
+        String n(i), id = "fx" + n;
+        v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{id + "_type", 1}, "FX " + n + " Type",
+                                                           StringArray{"EMPTY", "REVERB", "DELAY", "FILTER", "PHASER", "CHORUS", "COMP"}, 0));
+        v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{id + "_tgt", 1}, "FX " + n + " Target", StringArray{"BREAK", "DRUMS", "KICK", "MIX"}, 0));
+        pct((id + "_a").toRawUTF8(), ("FX " + n + " A").toRawUTF8(), 0.5f);
+        pct((id + "_b").toRawUTF8(), ("FX " + n + " B").toRawUTF8(), 0.5f);
+        pct((id + "_c").toRawUTF8(), ("FX " + n + " C").toRawUTF8(), 0.3f);
+        pct((id + "_mix").toRawUTF8(), ("FX " + n + " Mix").toRawUTF8(), 0.35f);
+    }
     // CHAOS: the break varied, the same every loop
     pct("c_amt", "Chaos Amount", 0.0f);
     pct("c_rev", "Chaos Reverse", 0.3f);
@@ -168,6 +179,8 @@ Processor::Processor()
                     "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode"})
         more[id] = g(id);
+    for (int i = 1; i <= 4; ++i)
+        for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
@@ -250,6 +263,13 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.chaos.amount = mv("c_amt"); m.chaos.rev = mv("c_rev"); m.chaos.rolls = mv("c_rolls"); m.chaos.seed = (int)mv("c_seed");
     m.chaos.evolve = (int)mv("c_evolve"); m.chaos.target = (int)mv("c_target"); m.chaos.where = (int)mv("c_where");
     m.chaosOnKey = (int)mv("c_mode") == 1;
+    static const char* FXID[4][6] = {{"fx1_type", "fx1_tgt", "fx1_a", "fx1_b", "fx1_c", "fx1_mix"}, {"fx2_type", "fx2_tgt", "fx2_a", "fx2_b", "fx2_c", "fx2_mix"},
+                                     {"fx3_type", "fx3_tgt", "fx3_a", "fx3_b", "fx3_c", "fx3_mix"}, {"fx4_type", "fx4_tgt", "fx4_a", "fx4_b", "fx4_c", "fx4_mix"}};
+    for (int i = 0; i < 4; ++i) {
+        auto& f = m.fx[i];
+        f.type = (int)mv(FXID[i][0]); f.target = (int)mv(FXID[i][1]);
+        f.a = mv(FXID[i][2]); f.b = mv(FXID[i][3]); f.c = mv(FXID[i][4]); f.mix = mv(FXID[i][5]);
+    }
     engine.setMix(m);
     // the break (b_index may be automated: the slots are the audio thread's own view of the list)
     int bi = jlimit(0, (int)slots.size() - 1, (int)v(raw.b_index));

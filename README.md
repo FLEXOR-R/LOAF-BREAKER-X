@@ -23,6 +23,10 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **FX** (the FX button in MIX): four slots, each REVERB (SIZE, DAMP, PRE-DELAY), DELAY (on the tempo, ping-pong:
+  TIME 1/16 to 3/4, FEEDBACK, TONE), FILTER (CUTOFF, RESO, MOVE over two bars), PHASER, CHORUS or COMP (THRESHOLD,
+  RATIO, RELEASE, made up by half), on the BREAK, the DRUMS, the KICK (stereo then) or the whole MIX before the
+  limiter; REVERB, DELAY, CHORUS as sends, the others MIX. Each slot drawn: the decay, the echoes, the curve.
 - **SCULPT** (the SCULPT button by EDIT KICK): SCREAM, a second, harder stage after the distortion; WRECK (OCT the
   octave up, RING at 1x-8x the kick's own pitch, SUB an octave down, DIODE, TAPE, BIAS; AMOUNT, TONE, MIX); MB DRIVE, the
   kick in three bands (LOW under SPLIT, MID to 5x it, HIGH), each driven. All anti-aliased like the distortion; the

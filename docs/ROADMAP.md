@@ -25,6 +25,7 @@ one day (the repository is LOAF LORD'S DEN).
 
 - **The black keys**: twelve, each a function of the FM-1's (rolls, REV HLF FRZ GAT VNL DUB RND KBR BMX, KIL X2 X4
   TRI, CHS), held or latched, MIDI 16-27.
+- **FX**: four slots (REVERB DELAY FILTER PHASER CHORUS COMP), each on the BREAK, DRUMS, KICK or MIX, drawn.
 - **SCULPT**: SCREAM, WRECK (OCT RING SUB DIODE TAPE BIAS), MB DRIVE, each under -70 dB of aliasing.
 - **CHAOS**: the break varied by role, the same every loop (or EVOLVE), TARGET, WHERE; drawn step by step; PRINT into the pattern.
 
@@ -33,5 +34,5 @@ one day (the repository is LOAF LORD'S DEN).
 1. **The live of LOAF BREAKER**: the keys' settings (KIL's LINK, the rolls' START, KBR's modes), the ARP's effects,
    CHAOS's MATH, SHRED's moves, SPLIT, the DUCK's SPARE.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), D+, 20 memories, the kick's FX; the drums' labs (SNARE LAB, HAT, CLAP).
-3. **For the DAW**: BUILD and DROP, an FX chain.
+3. **For the DAW**: BUILD and DROP; more effects in the chain.
 4. **The look and the name**.

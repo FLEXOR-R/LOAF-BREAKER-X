@@ -550,6 +550,116 @@ int main(int argc, char** argv) {
         rb.roles.fill(0);
     }
 
+    // the FX chain: each effect on its own (its figures), the slots' routing in the engine, nothing when empty
+    {
+        auto runFx = [&](FxSlot sl, const std::vector<float>& inL, const std::vector<float>& inR, std::vector<float>& oL, std::vector<float>& oR, double bpm = 120) {
+            FxUnit u; u.prepare(fs); u.set(sl, bpm);
+            oL = inL; oR = inR;
+            for (size_t i = 0; i < oL.size(); i += 256) {
+                int m = (int)std::min<size_t>(256, oL.size() - i);
+                u.run(oL.data() + i, oR.data() + i, m);
+            }
+        };
+        size_t N = (size_t)fs * 4;
+        std::vector<float> imp(N, 0.0f), oL, oR;
+        imp[100] = 1.0f;
+        // REVERB: the tail falls 60 dB in SIZE's time (an impulse, its energy in 50 ms windows)
+        FxSlot rvs; rvs.type = FX_REVERB; rvs.a = 0.45f; rvs.b = 0.2f; rvs.c = 0; rvs.mix = 1;
+        runFx(rvs, imp, imp, oL, oR);
+        auto win = [&](const std::vector<float>& x, double t) {
+            double e = 0; size_t a = (size_t)(t * fs), z = a + (size_t)(0.05 * fs);
+            for (size_t i = a; i < z && i < x.size(); ++i) e += (double)x[i] * x[i];
+            return 10 * std::log10(e + 1e-30);
+        };
+        double t60 = reverbSecs(rvs.a), e1 = win(oL, 0.2), e2 = win(oL, 0.2 + t60 / 2);
+        float drop = (float)(e1 - e2);   // over half its T60: about 30 dB
+        // DELAY 1/8 at 120: the first echo 250 ms on the left, the next 500 ms on the right (ping-pong)
+        FxSlot dls; dls.type = FX_DELAY; dls.a = 1.0f / 6.0f; dls.b = 0.5f; dls.c = 1; dls.mix = 1;
+        runFx(dls, imp, imp, oL, oR);
+        auto peakAt = [&](const std::vector<float>& x, double t) {
+            float m = 0; size_t c = 100 + (size_t)(t * fs);
+            for (size_t i = c - 40; i < c + 40; ++i) m = std::max(m, std::fabs(x[i]));
+            return m;
+        };
+        float d1L = peakAt(oL, 0.25), d1R = peakAt(oR, 0.25), d2R = peakAt(oR, 0.5);
+        // FILTER: 1 kHz cutoff, a 10 kHz sine 40 dB under, a 100 Hz one untouched
+        auto sine = [&](float hz, float a) { std::vector<float> x(N / 4); for (size_t i = 0; i < x.size(); ++i) x[i] = a * std::sin(2 * kPi * hz * (float)i / fs); return x; };
+        auto rmsOf = [](const std::vector<float>& x, size_t from) { double e = 0; for (size_t i = from; i < x.size(); ++i) e += (double)x[i] * x[i]; return (float)std::sqrt(e / (double)(x.size() - from)); };
+        FxSlot fls; fls.type = FX_FILTER; fls.a = std::log(1000.0f / 20.0f) / std::log(1000.0f); fls.b = 0; fls.c = 0; fls.mix = 1;
+        auto s10k = sine(10000, 0.5f), s100 = sine(100, 0.5f);
+        runFx(fls, s10k, s10k, oL, oR);
+        float f10k = 20 * std::log10(rmsOf(oL, 4000) / rmsOf(s10k, 4000));
+        runFx(fls, s100, s100, oL, oR);
+        float f100 = 20 * std::log10(rmsOf(oL, 4000) / rmsOf(s100, 4000));
+        // COMP: -10 dB threshold, ratio 4, a sine peaking at 0 dB: 10 dB over, 7.5 taken, half of 7.5 made up: -3.75 dB
+        FxSlot cps; cps.type = FX_COMP; cps.a = 0.25f; cps.b = std::sqrt(3.0f / 19.0f); cps.c = 0.2f; cps.mix = 1;
+        auto s1k = sine(1000, 1.0f);
+        runFx(cps, s1k, s1k, oL, oR);
+        float cdb = 20 * std::log10(rmsOf(oL, oL.size() / 2) / rmsOf(s1k, oL.size() / 2));
+        // every effect at its maximum, 10 s of noise: bounded, no NaN; MIX 0 the input untouched
+        Rng nz; std::vector<float> noise((size_t)fs * 10); for (auto& v : noise) v = 0.5f * nz.next();
+        bool bounded = true, untouched = true, changes = true;
+        for (int t = FX_REVERB; t < FX_N; ++t) {
+            FxSlot m; m.type = t; m.a = 1; m.b = 1; m.c = 1; m.mix = 1;
+            runFx(m, noise, noise, oL, oR);
+            for (size_t i = 0; i < oL.size(); ++i) if (!std::isfinite(oL[i]) || std::fabs(oL[i]) > 20 || std::fabs(oR[i]) > 20) { bounded = false; break; }
+            FxSlot z = m; z.mix = 0;
+            runFx(z, noise, noise, oL, oR);
+            untouched = untouched && oL == noise && oR == noise;
+            FxSlot h = m; h.a = h.b = h.c = 0.5f; h.mix = 0.5f;
+            runFx(h, noise, noise, oL, oR);
+            double d = 0; for (size_t i = 0; i < 48000; ++i) d += std::fabs(oL[i] - noise[i]);
+            if (d < 1.0) { changes = false; std::printf("FAIL: %s changes nothing\n", fxName(t)); }
+        }
+        // the engine: a slot on the DRUMS leaves a break-only mix alone; on the BREAK it changes it; on the KICK the kick's
+        // stem goes stereo; an empty slot or MIX 0, the mix as before
+        auto mixRun = [&](std::function<void(MixParams&)> set, std::vector<float>& L, std::vector<float>& R, std::vector<float>* kickR = nullptr) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            static Pattern dp[kPatterns]; defaultPatterns(dp); Pattern p = dp[1];
+            g->queue.push(0, p);
+            Break* bb = new Break(); static std::vector<std::unique_ptr<Break>> keep; keep.emplace_back(bb);
+            bb->name = "T"; bb->bpm = 120; bb->bars = 2; bb->rate = (float)fs;
+            bb->l.assign((size_t)(fs * 4), 0.0f); for (size_t i = 0; i < bb->l.size(); ++i) bb->l[i] = 0.3f * std::sin(0.05f * (float)i) * ((i % 11025) < 2000 ? 1.0f : 0.2f);
+            bb->r = bb->l; bb->roles.fill(0);
+            g->wantBreak.store(bb);
+            MixParams m = quiet; set(m); g->setMix(m);
+            Transport t = host; t.bpm = 120;
+            L.clear(); R.clear(); if (kickR) kickR->clear();
+            std::vector<float> s0(256), s1(256), dmy(256);
+            float* st[6] = {s0.data(), s1.data(), nullptr, nullptr, nullptr, nullptr};
+            for (int b = 0; b < 400; ++b) {
+                float l[256], r[256];
+                g->process(l, r, 256, t, kickR ? st : nullptr);
+                L.insert(L.end(), l, l + 256); R.insert(R.end(), r, r + 256);
+                if (kickR) { kickR->insert(kickR->end(), s1.begin(), s1.end()); }
+                t.ppq += 256 * 120.0 / 60.0 / fs;
+            }
+        };
+        std::vector<float> aL, aR, bL, bR, kR1, kR2;
+        auto brOnly = [](MixParams& m) { m.kick = 0; m.drums = 0; };
+        mixRun(brOnly, aL, aR);
+        mixRun([&](MixParams& m) { brOnly(m); m.fx[0].type = FX_REVERB; m.fx[0].target = FT_DRUMS; m.fx[0].mix = 1; }, bL, bR);
+        bool drumsAlone = aL == bL && aR == bR;
+        mixRun([&](MixParams& m) { brOnly(m); m.fx[2].type = FX_DELAY; m.fx[2].mix = 0; }, bL, bR);
+        bool zeroSame = aL == bL && aR == bR;
+        mixRun([&](MixParams& m) { brOnly(m); m.fx[1].type = FX_PHASER; m.fx[1].target = FT_BREAK; m.fx[1].mix = 1; }, bL, bR);
+        bool breakMoved = aL != bL;
+        mixRun([](MixParams&) {}, aL, aR, &kR1);
+        mixRun([](MixParams& m) { m.fx[3].type = FX_CHORUS; m.fx[3].target = FT_KICK; m.fx[3].mix = 1; m.fx[3].c = 1; }, bL, bR, &kR2);
+        double kdiff = 0; for (size_t i = 0; i < kR1.size(); ++i) kdiff += std::fabs(kR1[i] - kR2[i]);
+        std::printf("FX: REVERB %.1f dB down over half its %.2f s; DELAY 1/8 echo L %.2f R %.3f, then R %.2f; FILTER 1 kHz: 10 kHz %.1f dB, 100 Hz %.2f dB;"
+                    " COMP %.2f dB; at their maximum %s; MIX 0 %s; routing: DRUMS slot %s, MIX 0 %s, BREAK slot %s, KICK slot its right side %s\n",
+                    drop, t60, d1L, d1R, d2R, f10k, f100, cdb, bounded ? "bounded" : "RUNS AWAY", untouched ? "untouched" : "CHANGED",
+                    drumsAlone ? "leaves the break" : "TOUCHES THE BREAK", zeroSame ? "nothing" : "CHANGES", breakMoved ? "moves it" : "DOES NOTHING",
+                    kdiff > 1 ? "moved" : "THE SAME");
+        CHECK(std::fabs(drop - 30.0f) < 7.0f, "REVERB's decay isn't its SIZE (%.1f dB over half)", drop);
+        CHECK(d1L > 0.2f && d1R < 0.01f && d2R > 0.1f, "DELAY isn't a ping-pong on the tempo");
+        CHECK(f10k < -30.0f && std::fabs(f100) < 0.5f, "FILTER's cut is wrong");
+        CHECK(std::fabs(cdb + 3.75f) < 1.0f, "COMP's gain %.2f dB (-3.75 wanted)", cdb);
+        CHECK(bounded && untouched && changes, "an effect runs away, or MIX 0 changes the sound, or one does nothing");
+        CHECK(drumsAlone && zeroSame && breakMoved && kdiff > 1, "the FX slots' routing");
+    }
+
     // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies
     {
         Kick k; k.prepare(fs);

@@ -165,10 +165,10 @@ void Knob::paint(Graphics& g) {
     auto r = getLocalBounds().removeFromBottom(28);
     g.setColour(th::ink);
     g.setFont(th::font(13, 1));
-    g.drawText(name, r.removeFromTop(14), Justification::centred, false);
+    g.drawText(nameFn ? nameFn() : name, r.removeFromTop(14), Justification::centred, false);
     g.setColour(s.isMouseOverOrDragging() ? th::accent : th::dim);
     g.setFont(th::font(12, 0));
-    g.drawText(s.getTextFromValue(s.getValue()).trim(), r, Justification::centred, false);
+    g.drawText(valueFn ? valueFn() : s.getTextFromValue(s.getValue()).trim(), r, Justification::centred, false);
 }
 
 // ---- ◀ name ▶ ----
@@ -815,6 +815,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("brkmix", "BREAK MIX", th::snare);
     chip("chaos", "CHAOS", th::snare);
     chip("sculpt", "SCULPT", th::kick);
+    chip("fx", "FX", th::fx);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -1107,6 +1108,7 @@ void Main::resized() {
         int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
         mixKnobs[i]->setBounds(mx + 6 + col * 66, top + 42 + row * 100, 62, 96);
     }
+    chips[13]->setBounds(mx + 6 + 3 * 66 + 4, top + 42 + 100 + 30, 62, 34);   // FX, where the knobs' second row leaves room
 }
 
 void Main::paint(Graphics& g) {

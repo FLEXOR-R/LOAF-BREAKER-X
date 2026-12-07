@@ -12,6 +12,7 @@
 #pragma once
 #include "Breaks.h"
 #include "Chaos.h"
+#include "Fx.h"
 #include "Drums.h"
 #include "Kick.h"
 #include <array>
@@ -113,6 +114,7 @@ struct MixParams {
     // CHAOS (Chaos.h): heard always, or only on the CHS key (chaosOnKey)
     ChaosParams chaos;
     bool chaosOnKey = false;
+    FxSlot fx[4];   // the FX chain (Fx.h), in order
 };
 enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
 inline const char* bmActiveName(int i) {
@@ -171,6 +173,8 @@ public:
         for (int d = 0; d < 3; ++d) { drum[d].setKind((DrumKind)d); drum[d].prepare(fs); }
         brk.prepare(fs);
         auto sz = (size_t)std::max(maxBlock, 16);
+        bufKR.assign(sz, 0);
+        for (auto& u : fxu) u.prepare(fs);
         bufK.assign(sz, 0); bufDL.assign(sz, 0); bufDR.assign(sz, 0); bufL.assign(sz, 0); bufR.assign(sz, 0);
         flt.reset(); fltR.reset();
         lim.prepare(fs);
@@ -260,23 +264,44 @@ public:
         }
         // the mix: the drums and the break wait for the kick (its filter's delay), then the limiter; an element on an
         // output of its own leaves the main mix and goes there as the main would play it (the same delay)
+        // the FX chain: each slot on its target, in order (the KICK stereo from its first slot on; MIX after the sum)
+        bool kSt = false, anyMix = false;
+        for (int s = 0; s < 4; ++s) {
+            fxu[s].set(mix.fx[s], bpm);
+            if (!fxu[s].active()) continue;
+            switch (mix.fx[s].target) {
+            case FT_BREAK: fxu[s].run(bufL.data(), bufR.data(), n); break;
+            case FT_DRUMS: fxu[s].run(bufDL.data(), bufDR.data(), n); break;
+            case FT_KICK:
+                if (!kSt) { std::copy(bufK.begin(), bufK.begin() + n, bufKR.begin()); kSt = true; }
+                fxu[s].run(bufK.data(), bufKR.data(), n);
+                break;
+            default: anyMix = true; break;
+            }
+        }
+        const float* kRight = kSt ? bufKR.data() : bufK.data();
         float pl = 0, pr = 0, gmin = 1;
         float kg = mix.kick, dg = mix.drums, bg = mix.brk, mg = mix.master;
         bool so[3] = {stemOn[0].load(), stemOn[1].load(), stemOn[2].load()};
         for (int i = 0; i < n; ++i) {
             float b = duckG;
             duckG += (1.0f - duckG) * duckRel;
-            float k = bufK[(size_t)i] * kg * mg;
+            float kL = bufK[(size_t)i] * kg * mg, kR = kRight[i] * kg * mg;
             float dL = dDL.run(bufDL[(size_t)i]) * dg * mg, dR = dDR.run(bufDR[(size_t)i]) * dg * mg;
             float bL = dBL.run(bufL[(size_t)i]) * bg * b * mg, bR = dBR.run(bufR[(size_t)i]) * bg * b * mg;
-            float L = (so[0] ? 0 : k) + (so[1] ? 0 : dL) + (so[2] ? 0 : bL);
-            float R = (so[0] ? 0 : k) + (so[1] ? 0 : dR) + (so[2] ? 0 : bR);
-            gmin = std::min(gmin, lim.run(L, R));
-            l[i] = L; r[i] = R;
+            l[i] = (so[0] ? 0 : kL) + (so[1] ? 0 : dL) + (so[2] ? 0 : bL);
+            r[i] = (so[0] ? 0 : kR) + (so[1] ? 0 : dR) + (so[2] ? 0 : bR);
             if (stems) {
-                float st[6] = {k, k, dL, dR, bL, bR};
+                float st[6] = {kL, kR, dL, dR, bL, bR};
                 for (int c = 0; c < 6; ++c) if (stems[c]) stems[c][i] = dStem[c].run(st[c]);
             }
+        }
+        if (anyMix)
+            for (int s = 0; s < 4; ++s) if (fxu[s].active() && mix.fx[s].target == FT_MIX) fxu[s].run(l, r, n);
+        for (int i = 0; i < n; ++i) {
+            float L = l[i], R = r[i];
+            gmin = std::min(gmin, lim.run(L, R));
+            l[i] = L; r[i] = R;
             pl = std::max(pl, std::fabs(L)); pr = std::max(pr, std::fabs(R));
         }
         peakL.store(std::max(pl, peakL.load() * 0.9f)); peakR.store(std::max(pr, peakR.load() * 0.9f));
@@ -555,7 +580,8 @@ private:
     BreakPlayer brk;
     MixParams mix;
     Pattern pats[kPatterns];
-    std::vector<float> bufK, bufDL, bufDR, bufL, bufR;
+    std::vector<float> bufK, bufKR, bufDL, bufDR, bufL, bufR;
+    FxUnit fxu[4];
     Svf flt, fltR;
     Limiter lim;
     Delay<64> dDL, dDR, dBL, dBR;

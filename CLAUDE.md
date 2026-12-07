@@ -40,7 +40,7 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt (MasterView: the short-term loudness and the limiter's
+kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt fx (MasterView: the short-term loudness and the limiter's
 reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
@@ -70,6 +70,17 @@ The processor: `padFn[12]` / `padLatch[12]` (R8 R16 R32 DUB REV FRZ GAT X2 X4 TR
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
+
+FX (7 Dec 2026, the FM-1's FX slots for the DAW): Source/engine/Fx.h `FxUnit` (stereo at the host's rate, every line
+in prepare; a new type starts clean: `reset`): REVERB an 8-line FDN (Householder, a one-pole DAMP each, SIZE the lines'
+gains for -60 dB at reverbSecs, four allpasses diffusing, a pre-delay), DELAY ping-pong on the tempo (delay16: 1/16 ..
+3/4), FILTER (Svf lowpass, MOVE a sine over two bars, worked out every 16 samples), PHASER (six allpasses), CHORUS (two
+modulated lines), COMP (the sides' peak, 3 ms attack, half the reduction made up). REVERB DELAY CHORUS are sends (dry
+whole), the others cross-fade by MIX; MIX 0 or EMPTY: untouched. Engine.h's mix: MixParams.fx[4] in order on their
+FT_* target (bufL/R, bufDL/R, bufK + bufKR: the kick and its stem stereo from its first slot), FT_MIX on the sum before
+the limiter. Parameters fxN_type fxN_tgt fxN_a fxN_b fxN_c fxN_mix; the window `fx` (FxPic per slot, Knob nameFn /
+valueFn: the names and figures of the effect picked, `fxValueText`), its chip in MIX. lbx_render: the reverb's decay,
+the delay's taps, the filter's cut, the comp's gain, every effect at its maximum bounded, MIX 0 untouched, the routing.
 
 SCULPT (7 Dec 2026, the FM-1's SCREAM, WRECK, MB DRIVE, rethought for no aliasing): Kick.h after the distortion and
 its TONE: `scream` (tanh up to 9x, ADAA, cross-faded in over its first third), `wreckRun` (WR_*: OCT y^2 then y^4, band

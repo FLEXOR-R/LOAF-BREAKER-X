@@ -711,6 +711,143 @@ void SculptView::paint(Graphics& g) {
                Justification::centredLeft, false);
 }
 
+// ---- the FX chain ----
+
+String fxValueText(int type, int k, float v) {
+    auto pc = [](float x) { return String(roundToInt(x * 100)) + " %"; };
+    auto hz = [](float f) { return f >= 1000 ? String(f / 1000.0f, f >= 10000 ? 0 : 1) + " kHz" : String(roundToInt(f)) + " Hz"; };
+    switch (type) {
+    case lbx::FX_REVERB: return k == 0 ? String(lbx::reverbSecs(v), 1) + " s" : k == 1 ? pc(v) : String(roundToInt(v * 100)) + " ms";
+    case lbx::FX_DELAY: return k == 0 ? String(lbx::delayName(v)) : k == 1 ? pc(v * 0.92f) : hz(800.0f * std::pow(20.0f, v));
+    case lbx::FX_FILTER: return k == 0 ? hz(lbx::filterHz(v)) : pc(v);
+    case lbx::FX_PHASER: case lbx::FX_CHORUS: return k == 0 ? String(lbx::modHz(v), 2) + " Hz" : pc(v);
+    case lbx::FX_COMP: return k == 0 ? String(lbx::compThreshDb(v), 1) + " dB" : k == 1 ? String(lbx::compRatio(v), 1) + ":1" : String(roundToInt(lbx::compReleaseMs(v))) + " ms";
+    default: return "-";
+    }
+}
+static lbx::FxSlot slotOf(Processor& p, int s) {
+    String id = "fx" + String(s + 1);
+    lbx::FxSlot f;
+    f.type = (int)pnl::get(p, (id + "_type").toRawUTF8()); f.target = (int)pnl::get(p, (id + "_tgt").toRawUTF8());
+    f.a = pnl::get(p, (id + "_a").toRawUTF8()); f.b = pnl::get(p, (id + "_b").toRawUTF8());
+    f.c = pnl::get(p, (id + "_c").toRawUTF8()); f.mix = pnl::get(p, (id + "_mix").toRawUTF8());
+    return f;
+}
+int64 FxPic::signature() {
+    auto f = slotOf(proc, s);
+    int64 h = 1469598103934665603LL;
+    auto* b = reinterpret_cast<const uint8*>(&f);
+    for (size_t i = 0; i < sizeof f; ++i) h = (h ^ b[i]) * 1099511628211LL;
+    return h + (int64)(proc.engine.tempoNow.load() * 10);
+}
+void FxPic::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto f = slotOf(proc, s);
+    auto a = r.reduced(8, 8).withTrimmedBottom(10);
+    g.setFont(th::font(10, 1));
+    Colour c = th::accent.withAlpha(f.mix > 0 ? 1.0f : 0.4f);
+    Path pth;
+    switch (f.type) {
+    case lbx::FX_REVERB: {   // the level after an impulse, in dB, over 1.2 x its decay
+        double t60 = lbx::reverbSecs(f.a), span = t60 * 1.2, pre = f.c * 0.1;
+        g.setColour(th::line);
+        for (int db = -20; db >= -60; db -= 20) { float y = a.getY() + a.getHeight() * (float)(-db / 70.0); g.drawHorizontalLine((int)y, a.getX(), a.getRight()); }
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            double t = span * x / a.getWidth(), db = t < pre ? -70 : -60.0 * (t - pre) / t60;
+            float y = a.getY() + a.getHeight() * (float)jlimit(0.0, 1.0, -db / 70.0);
+            if (x == 0) pth.startNewSubPath(a.getX(), y); else pth.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(c); g.strokePath(pth, PathStrokeType(2));
+        {   // DAMP: the highs (blue) die sooner than the whole
+            Path hp;
+            double t60h = t60 * (1.0 - 0.75 * f.b);
+            for (int x = 0; x <= (int)a.getWidth(); ++x) {
+                double t = span * x / a.getWidth(), db = t < pre ? -70 : -60.0 * (t - pre) / t60h;
+                float y = a.getY() + a.getHeight() * (float)jlimit(0.0, 1.0, -db / 70.0);
+                if (x == 0) hp.startNewSubPath(a.getX(), y); else hp.lineTo(a.getX() + (float)x, y);
+            }
+            g.setColour(th::hat);
+            g.strokePath(hp, PathStrokeType(1.5f));
+            g.drawText("HIGHS", a.toNearestInt().withTrimmedTop(14), Justification::topRight, false);
+        }
+        g.setColour(th::dim);
+        g.drawText("-60 DB AT " + String(t60, 1) + " S", a.toNearestInt(), Justification::topRight, false);
+        break;
+    }
+    case lbx::FX_DELAY: {   // the echoes over two bars: the left above the line, the right below
+        double bpm = jmax(40.0f, proc.engine.tempoNow.load()), s16 = 60.0 / bpm / 4.0, d = lbx::delay16(f.a) * s16, span = 32 * s16;
+        float cy = a.getCentreY(), fb = 0.92f * f.b, lv = 1;
+        g.setColour(th::line);
+        g.drawHorizontalLine((int)cy, a.getX(), a.getRight());
+        for (int b = 0; b <= 32; b += 4) g.drawVerticalLine((int)(a.getX() + a.getWidth() * b / 32.0f), a.getY(), a.getBottom());
+        for (int e = 1; e * d < span && lv > 0.01f; ++e) {
+            float x = a.getX() + a.getWidth() * (float)(e * d / span), h = a.getHeight() * 0.48f * lv;
+            g.setColour(c);
+            if (e % 2) g.fillRect(x - 1.5f, cy - h, 3.0f, h); else g.fillRect(x - 1.5f, cy, 3.0f, h);
+            lv *= fb;
+        }
+        g.setColour(th::dim);
+        g.drawText(String("L"), a.toNearestInt(), Justification::topLeft, false);
+        g.drawText(String("R"), a.toNearestInt(), Justification::bottomLeft, false);
+        break;
+    }
+    case lbx::FX_FILTER: {   // the 12 dB lowpass, and the range MOVE swings it over
+        double fc = lbx::filterHz(f.a), q = 0.6 + 9.0 * f.b * f.b, mv = 3.0 * f.c;
+        a = a.withTrimmedLeft(20);
+        freqGrid(g, a, 24);
+        g.setColour(th::fx.withAlpha(0.22f));   // where MOVE swings the cutoff
+        float x0 = fx(a, jmax(20.0, fc / std::exp2(mv))), x1 = fx(a, jmin(20000.0, fc * std::exp2(mv)));
+        g.fillRect(x0, a.getY(), jmax(2.0f, x1 - x0), a.getHeight());
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            double fr = xf(a, a.getX() + (float)x), w = fr / fc;
+            double mag = 1.0 / std::sqrt((1 - w * w) * (1 - w * w) + (w / q) * (w / q)), db = 20 * std::log10(mag);
+            float y = a.getCentreY() - (float)jlimit(-24.0, 24.0, db) / 24.0f * a.getHeight() * 0.5f;
+            if (x == 0) pth.startNewSubPath(a.getX(), y); else pth.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(c); g.strokePath(pth, PathStrokeType(2));
+        break;
+    }
+    case lbx::FX_PHASER: case lbx::FX_CHORUS: {   // the sweep over four of its cycles, the sides apart
+        bool ph = f.type == lbx::FX_PHASER;
+        float off = ph ? 1.5707963f : 3.14159265f * f.c, dep = ph ? f.b : 0.05f + 0.95f * f.b;
+        for (int side = 0; side < 2; ++side) {
+            Path q;
+            for (int x = 0; x <= (int)a.getWidth(); ++x) {
+                float t = 4 * 6.2831853f * (float)x / a.getWidth(), v = std::sin(t + (side ? off : 0.0f)) * dep;
+                float y = a.getCentreY() - v * a.getHeight() * 0.45f;
+                if (x == 0) q.startNewSubPath(a.getX(), y); else q.lineTo(a.getX() + (float)x, y);
+            }
+            g.setColour(side ? th::hat : c);
+            g.strokePath(q, PathStrokeType(2));
+        }
+        g.setColour(th::dim);
+        g.drawText(String(lbx::modHz(f.a), 2) + " HZ", a.toNearestInt(), Justification::topRight, false);
+        break;
+    }
+    case lbx::FX_COMP: {   // out against in, -60..0 dB, with the make-up
+        float th = lbx::compThreshDb(f.a), ra = lbx::compRatio(f.b), mk = -0.5f * th * (1 - 1 / ra);
+        auto px = [&](float db) { return a.getX() + a.getWidth() * (db + 60) / 60; };
+        auto py = [&](float db) { return a.getBottom() - a.getHeight() * jlimit(0.0f, 1.0f, (db + 60) / 60); };
+        g.setColour(th::line);
+        g.drawLine(px(-60), py(-60), px(0), py(0), 1);
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            float in = -60 + 60 * (float)x / a.getWidth(), out = (in > th ? th + (in - th) / ra : in) + mk;
+            if (x == 0) pth.startNewSubPath(px(in), py(out)); else pth.lineTo(px(in), py(out));
+        }
+        g.setColour(c); g.strokePath(pth, PathStrokeType(2));
+        g.setColour(th::snare);
+        g.drawVerticalLine((int)px(th), a.getY(), a.getBottom());
+        break;
+    }
+    default:
+        g.setColour(th::dim);
+        g.setFont(th::font(14, 1));
+        g.drawText("EMPTY  -  PICK AN EFFECT", a.toNearestInt(), Justification::centred, false);
+    }
+}
+
 // ---- CHAOS ----
 
 // the settings as the engine reads them (AMOUNT 0: what the CHS key plays, 40 %)
@@ -1287,6 +1424,64 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
     if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "fx") {
+        col = th::fx; title = "FX  -  FOUR SLOTS, EACH ON THE BREAK, THE DRUMS, THE KICK OR THE MIX";
+        auto* b = new Box();
+        struct SlotUi { Card* card; Selector* type; std::vector<Chip*> tgt; FxPic* pic; std::vector<Knob*> ks; };
+        auto ui = std::make_shared<std::vector<SlotUi>>();
+        for (int s2 = 0; s2 < 4; ++s2) {
+            SlotUi u;
+            String id = "fx" + String(s2 + 1);
+            u.card = new Card("FX " + String(s2 + 1), th::fx);
+            b->owned.add(u.card); b->addAndMakeVisible(u.card); u.card->toBack();
+            u.type = b->add(new Selector());
+            std::string tid = (id + "_type").toStdString(), gid = (id + "_tgt").toStdString();
+            u.type->text = [&p, tid] { return String(lbx::fxName((int)pnl::get(p, tid.c_str()))); };
+            u.type->step = [&p, tid](int d, bool) { pnl::set(p, tid.c_str(), (float)(((int)pnl::get(p, tid.c_str()) + d + lbx::FX_N) % lbx::FX_N)); };
+            for (int t = 0; t < lbx::FT_N; ++t) {
+                auto* c = b->add(new Chip());
+                c->text = lbx::fxTargetName(t); c->col = t == lbx::FT_BREAK ? th::snare : t == lbx::FT_DRUMS ? th::hat : t == lbx::FT_KICK ? th::kick : th::accent;
+                c->onClick = [&p, gid, t] { pnl::set(p, gid.c_str(), (float)t); };
+                c->lit = [&p, gid, t] { return (int)pnl::get(p, gid.c_str()) == t; };
+                u.tgt.push_back(c);
+            }
+            u.pic = b->add(new FxPic(p, s2));
+            for (int k = 0; k < 4; ++k) {
+                static const char* SF[4] = {"_a", "_b", "_c", "_mix"};
+                auto* kn = b->add(new Knob(p, (id + SF[k]).toRawUTF8(), k == 3 ? "MIX" : "-", th::fx, false));
+                std::string kid = (id + SF[k]).toStdString();
+                if (k < 3) {
+                    kn->nameFn = [&p, tid, k] { return String(lbx::fxKnobName((int)pnl::get(p, tid.c_str()), k)); };
+                    kn->valueFn = [&p, tid, kid, k] { return fxValueText((int)pnl::get(p, tid.c_str()), k, pnl::get(p, kid.c_str())); };
+                } else
+                    kn->nameFn = [&p, tid] { int t = (int)pnl::get(p, tid.c_str()); return String(t == lbx::FX_REVERB || t == lbx::FX_DELAY || t == lbx::FX_CHORUS ? "SEND" : "MIX"); };
+                u.ks.push_back(kn);
+            }
+            ui->push_back(u);
+        }
+        struct Poll : Timer {   // the knobs' names follow the effect picked (here or by the host)
+            std::shared_ptr<std::vector<SlotUi>> u;
+            explicit Poll(std::shared_ptr<std::vector<SlotUi>> uu) : u(std::move(uu)) { startTimerHz(8); }
+            void timerCallback() override { for (auto& s3 : *u) { for (auto* k : s3.ks) k->repaint(); for (auto* c : s3.tgt) c->repaint(); s3.type->repaint(); } }
+        };
+        auto poll = std::make_shared<Poll>(ui);
+        b->layout = [ui, poll](Box& bx) {
+            int w = bx.getWidth() / 4;
+            for (int s3 = 0; s3 < 4; ++s3) {
+                auto& u = (*ui)[(size_t)s3];
+                int x = s3 * w;
+                u.card->setBounds(x + 2, 0, w - 4, bx.getHeight());
+                u.type->setBounds(x + 66, 4, w - 76, 26);
+                int cw = (w - 20) / lbx::FT_N;
+                for (int t = 0; t < lbx::FT_N; ++t) u.tgt[(size_t)t]->setBounds(x + 10 + t * cw, 36, cw - 3, 24);
+                u.pic->setBounds(x + 10, 66, w - 20, bx.getHeight() - 66 - 96);
+                int kw = (w - 20) / 4;
+                place(u.ks, x + 10, bx.getHeight() - 90, kw, 86);
+            }
+        };
+        b->setSize(1200, 380);
+        return std::unique_ptr<Component>(b);
+    }
     if (id == "sculpt") {
         title = "SCULPT  -  SCREAM, WRECK, MB DRIVE";
         auto* b = new Box();

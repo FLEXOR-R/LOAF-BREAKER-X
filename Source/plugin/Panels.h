@@ -184,6 +184,19 @@ private:
     juce::int64 rendered = -1;
 };
 
+// an FX slot's picture, from its settings: REVERB its decay, DELAY its echoes left and right, FILTER its response and
+// how far MOVE swings it, PHASER its sweep, CHORUS its two delays over time, COMP its curve
+class FxPic : public Curve {
+public:
+    FxPic(Processor& p, int slot) : Curve(p), s(slot) {}
+    void paint(juce::Graphics&) override;
+private:
+    juce::int64 signature() override;
+    int s;
+};
+// an FX slot's knob values as the effect reads them (1.4 s, 1/8, 1.2 kHz ...)
+juce::String fxValueText(int type, int knob, float v);
+
 // CHAOS: the break lane of the pattern playing, step by step, what CHAOS makes of each (another slice of its role, turned
 // round, rolled), drawn from the same hash the sound uses: what you see is what plays this loop
 class ChaosView : public Curve {

@@ -35,6 +35,7 @@ public:
     void resized() override;
     void paint(juce::Graphics&) override;
     juce::Slider s;
+    std::function<juce::String()> nameFn, valueFn;   // a name and a value of their own (the FX slots: they follow the effect)
 private:
     juce::String name;
     std::unique_ptr<juce::SliderParameterAttachment> att;

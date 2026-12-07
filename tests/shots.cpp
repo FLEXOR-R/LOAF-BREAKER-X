@@ -131,6 +131,10 @@ int main(int argc, char** argv) {
     setParam(*p, "k_wrmix", 0.7f);
     setParam(*p, "k_mbm", 0.5f);
     setParam(*p, "k_mbh", 0.3f);
+    setParam(*p, "fx1_type", 1.0f); setParam(*p, "fx1_tgt", 0.0f); setParam(*p, "fx1_a", 0.5f); setParam(*p, "fx1_mix", 0.25f);
+    setParam(*p, "fx2_type", 2.0f); setParam(*p, "fx2_tgt", 1.0f); setParam(*p, "fx2_a", 0.33f); setParam(*p, "fx2_b", 0.6f);
+    setParam(*p, "fx3_type", 3.0f); setParam(*p, "fx3_tgt", 0.0f); setParam(*p, "fx3_a", 0.7f); setParam(*p, "fx3_b", 0.4f); setParam(*p, "fx3_c", 0.3f); setParam(*p, "fx3_mix", 1.0f);
+    setParam(*p, "fx4_type", 6.0f); setParam(*p, "fx4_tgt", 3.0f); setParam(*p, "fx4_a", 0.3f); setParam(*p, "fx4_b", 0.4f); setParam(*p, "fx4_mix", 0.6f);
     setParam(*p, "c_seed", 7.0f);
     setParam(*p, "c_evolve", 2.0f);
     head.bpm = 172;
@@ -138,7 +142,7 @@ int main(int argc, char** argv) {
     p->engine.nextPattern.store(7);
     play(*p, head, 2.0);
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});
