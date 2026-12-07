@@ -14,8 +14,8 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
 ## Layout
 
 - `Source/engine/` plain C++17, no JUCE, at the host's rate: Dsp.h (biquad, SVF, Down4: 4x to 1x, a 127-tap Kaiser
-  FIR), Kick.h (the voice at 4x; its shapes anti-aliased by their antiderivatives, `f` / `F`, ADAA1 in double: in
-  float the CI's machines measured -42 to -67 dB, the rounding of F divided by a small step; a new shape needs both;
+  FIR), Kick.h (the voice at 4x; its shapes anti-aliased by their antiderivatives, `f` / `F`, ADAA1 in double, the
+  phase in double; CRUSH's steps rounded (u - sin 2 pi u / 2 pi) so its F is exact; a new shape needs both f and F;
   a sample layer before the PRE EQ), Drums.h (SNARE HAT CLAP; the hat's squares PolyBLEP; a sample instead,
   Sample.h's OneShot), Breaks.h (1-8 bars of even slices, `roles` the Slice Map K S H by `analyse`, `guess` the bars
   and tempo; two voices cross-faded 3 ms, Hermite, PlayOpt pitch / reversed / BFX_*), Engine.h (the Pattern: 9 lanes
@@ -36,5 +36,8 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
 
 - Nothing allocates or locks in the audio thread (processBlock reads cached parameter pointers; patterns, breaks and
   samples are handed over whole, never changed in place but a slice's role byte).
-- Every shape's aliasing measured by lbx_render stays under -70 dB; keep it so.
+- Every shape's aliasing measured by lbx_render stays under -70 dB; keep it so. The measure: a pitch that doesn't
+  divide the oversampled rate (297.3 Hz: at 300 the folded harmonics land on harmonics and nothing shows, as the
+  first tests did), 100 Hz - 16 kHz (above, the decimation filter's band; below, the DC blocker). 8x was tried: no
+  better than 4x with ADAA, twice the CPU.
 - CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION). Give FLEXOR the download link.

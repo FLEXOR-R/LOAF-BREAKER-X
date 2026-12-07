@@ -11,7 +11,7 @@ Hardcore kicks, chopped breaks and drums, as a plugin of its own (VST3 and Stand
 sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
 
 - **The kick** runs at four times the host's rate, and every distortion (CLIP, TANH, FOLD, RECT, TUBE, CRUSH) is
-  anti-aliased on top of that: pushed to the maximum, what folds back stays 90 dB down. PRE EQ into the distortion,
+  anti-aliased on top of that (ADAA): pushed to the maximum, what folds back stays 84-91 dB down in what you hear. PRE EQ into the distortion,
   SUB SPLIT to keep the lows clean, the kicks as the FM-1's (FLEXOR 12, TERROR, SPINE, GABBER ...), your own kick
   sample as a layer through it all.
 - **One sequencer for the break and the drums**: BREAK (which slice), B.KICK B.SNARE B.HAT (a kick, a snare, a hat of

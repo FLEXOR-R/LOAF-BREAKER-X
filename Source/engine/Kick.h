@@ -30,9 +30,11 @@ struct KickParams {
 
 class Kick {
 public:
+    static constexpr int OS = 4;   // the voice's oversampling
+    bool adaa = true;   // (tests: the shapes without it)
     void prepare(float sampleRate) {
         fs = sampleRate;
-        hs = 4 * fs;
+        hs = (float)OS * fs;
         dcK = 1.0f - 2 * kPi * 3.0f / fs;
         down.reset();
         on = false;
@@ -68,8 +70,8 @@ public:
     // adds the kick into out (mono), n samples
     void render(float* out, int n) {
         for (int i = 0; i < n; ++i) {
-            float x4[4];
-            for (int k = 0; k < 4; ++k) x4[k] = tick();
+            float x4[OS];
+            for (int k = 0; k < OS; ++k) x4[k] = tick();
             float y = down.run(x4);
             float o = y - dcX + dcK * dcY;   // a DC blocker (~3 Hz): the asymmetric shapes leave an offset
             dcX = y; dcY = o;
@@ -89,13 +91,13 @@ private:
         float ts = t / hs;
         t += 1.0f;
         float f = p.tune * pm * semis(p.drop * std::exp(-ts * 1000.0f / std::max(p.dropMs, 1.0f)));
-        ph += f / hs;
-        if (ph >= 1) ph -= 1;
-        float body = std::sin(2 * kPi * ph);
+        ph += (double)f / (double)hs;   // (double: float's rounding at each step is phase noise, heard on the edges the
+        if (ph >= 1) ph -= 1;            //  distortion makes)
+        float body = (float)std::sin(6.283185307179586 * ph);
         // the amplitude: 2 ms up, then the tail's curve
         float tau = std::max(p.decayMs, 10.0f) * 0.001f * 0.35f;
         float amp = std::min(1.0f, ts / 0.0006f) * std::exp(-ts / tau);
-        float punch = p.punch * std::sin(2 * kPi * ph * 2.0f) * std::exp(-ts / 0.025f);
+        float punch = p.punch * (float)std::sin(12.566370614359172 * ph) * std::exp(-ts / 0.025f);
         float click = 0;
         if (ts < 0.006f) {
             float n = clickN.next();
@@ -136,7 +138,10 @@ private:
         case DT_FOLD: { double v = 1.0 + 3.0 * d; return std::sin(v * x) * 0.85; }
         case DT_RECT: { double th = std::tanh(x); return (th + d * (std::fabs(th) - 0.5)) * 0.85; }
         case DT_TUBE: { double a = 1.0 + 2.0 * d; return (x >= 0 ? std::tanh(x) : std::tanh(a * x) / a) * 0.85; }
-        case DT_CRUSH: { double q = crushQ(), v = std::clamp(x, -1.0, 1.0); return std::round(v * q) / q * 0.85; }
+        case DT_CRUSH: {   // a staircase with rounded steps, u - sin(2 pi u) / 2 pi: flat on each level, smooth between
+            double q = crushQ(), u = std::clamp(x, -1.0, 1.0) * q;
+            return (u - std::sin(6.283185307179586 * u) / 6.283185307179586) / q * 0.85;
+        }
         }
         return std::tanh(x);
     }
@@ -152,17 +157,18 @@ private:
         case DT_RECT: { double lc = logcosh(x); return 0.85 * (lc + d * ((x < 0 ? -lc : lc) - 0.5 * x)); }
         case DT_TUBE: { double a = 1.0 + 2.0 * d; return 0.85 * (x >= 0 ? logcosh(x) : logcosh(a * x) / (a * a)); }
         case DT_CRUSH: {
-            // the staircase's integral: m the step, u = |x| q; past 1 the top step runs on
+            // its integral: (u^2 / 2 + cos(2 pi u) / 4 pi^2) / q^2; past 1 the top level runs on
             double q = crushQ(), ax = std::fabs(x), over = 0;
             if (ax > 1.0) { over = ax - 1.0; ax = 1.0; }
-            double u = ax * q, m = std::round(u);
-            return 0.85 * ((m * u - 0.5 * m * m) / (q * q) + over * std::round(q) / q);
+            double u = ax * q, top = (q - std::sin(6.283185307179586 * q) / 6.283185307179586) / q;
+            return 0.85 * ((0.5 * u * u + std::cos(6.283185307179586 * u) / 39.47841760435743) / (q * q) + over * top);
         }
         }
         return logcosh(x);
     }
     double crushQ() const { return std::round(std::exp2(7.0 - 5.0 * (double)p.disto)); }
     float shape(float xf) {
+        if (!adaa) return (float)f((double)xf);
         double x = xf, dx = x - xPrev, y;
         double Fx = F(x);
         if (std::fabs(dx) > 1e-6) y = (Fx - FPrev) / dx;
@@ -174,14 +180,14 @@ private:
     KickParams p;
     float fs = 44100, hs = 176400;
     bool on = false;
-    float t = 0, ph = 0, vel = 1, y4 = 0, carry = 0, carryK = 0, dcX = 0, dcY = 0, dcK = 0.9995f;
-    double xPrev = 0, FPrev = 0;
+    float t = 0, vel = 1, y4 = 0, carry = 0, carryK = 0, dcX = 0, dcY = 0, dcK = 0.9995f;
+    double xPrev = 0, FPrev = 0, ph = 0;
     Rng clickN;
     const SampleData* smp = nullptr;
     float spos = 0, pm = 1;
     bool sOn = false;
     Biquad eqL, eqM, eqH, toneLp, xLo1, xLo2;
-    Down4 down;
+    Down<OS> down;
 };
 
 }  // namespace lbx

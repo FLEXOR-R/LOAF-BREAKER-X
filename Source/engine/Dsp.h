@@ -66,16 +66,18 @@ struct Svf {
     }
 };
 
-// 4x down to 1x: a windowed-sinc lowpass (Kaiser, beta 9, 127 taps at the high rate, cut at 0.94 x the low Nyquist,
-// ~90 dB down past it) worked out only at the kept samples. Images folding back land above 20 kHz at 44.1 / 48 kHz.
-struct Down4 {
-    static constexpr int L = 127;
+// R x down to 1x: a windowed-sinc lowpass (Kaiser, beta 9, 32 R - 1 taps at the high rate, cut at 0.94 x the low
+// Nyquist, ~90 dB down past it) worked out only at the kept samples. Images folding back land above 20 kHz at 44.1
+// and 48 kHz.
+template <int R>
+struct Down {
+    static constexpr int L = 32 * R - 1;
     float h[L];
     float buf[2 * L] = {};
     int pos = 0;
-    Down4() {
-        auto bessel = [](double x) { double s = 1, t = 1; for (int k = 1; k < 30; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
-        const double fc = 0.1175, beta = 9.0, i0b = bessel(beta);
+    Down() {
+        auto bessel = [](double x) { double s = 1, t = 1; for (int k = 1; k < 40; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
+        const double fc = 0.47 / R, beta = 9.0, i0b = bessel(beta);
         double sum = 0;
         for (int i = 0; i < L; ++i) {
             double m = i - (L - 1) / 2.0, x = 2 * m / (L - 1);
@@ -85,8 +87,8 @@ struct Down4 {
         }
         for (int i = 0; i < L; ++i) h[i] = (float)(h[i] / sum);
     }
-    float run(const float* x) {   // x[0..3], oldest first
-        for (int k = 0; k < 4; ++k) {
+    float run(const float* x) {   // x[0..R-1], oldest first
+        for (int k = 0; k < R; ++k) {
             buf[pos] = buf[pos + L] = x[k];
             pos = pos + 1 == L ? 0 : pos + 1;
         }
@@ -97,6 +99,7 @@ struct Down4 {
     }
     void reset() { std::fill(buf, buf + 2 * L, 0.0f); pos = 0; }
 };
+using Down4 = Down<4>;
 
 // a gentle loudness ceiling: linear up to the knee, then bends to 1
 inline float softLimit(float x) {

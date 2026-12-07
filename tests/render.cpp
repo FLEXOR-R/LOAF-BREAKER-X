@@ -37,9 +37,11 @@ static bool loadBreak(const std::string& dir, int i, Break& b) {
     return true;
 }
 
-// what lies between the harmonics of f0, relative to the whole, in dB: a harmonic folded back past Nyquist lands
-// between them (a 4-term Blackman-Harris window, sidelobes -92 dB; bins within 6 of a harmonic are its own)
-static float inharmonicDb(const std::vector<float>& x, int fs, float f0) {
+// what lies between the harmonics of f0 from lo to hi Hz, relative to the whole, in dB: a harmonic folded back past
+// Nyquist lands between them (f0 must not divide the oversampled rate, or the folded ones land on harmonics). A 4-term
+// Blackman-Harris window, sidelobes -92 dB; bins within 6 of a harmonic are its own. Above 16 kHz is the decimation
+// filter's own band, below 100 Hz the DC blocker settling: neither is heard as aliasing.
+static float inharmonicDb(const std::vector<float>& x, int fs, float f0, float lo = 100.0f, float hi = 16000.0f) {
     const int N = (int)x.size();
     double tot = 0, off = 0, bin = (double)fs / N;
     for (int k = 1; k < N / 2; ++k) {
@@ -53,7 +55,7 @@ static float inharmonicDb(const std::vector<float>& x, int fs, float f0) {
         }
         double e = re * re + im * im, f = k * bin, h = std::round(f / f0) * f0;
         tot += e;
-        if (std::fabs(f - h) > 6 * bin) off += e;
+        if (std::fabs(f - h) > 6 * bin && f >= lo && f <= hi) off += e;
     }
     return (float)(10 * std::log10(off / std::max(tot, 1e-30) + 1e-30));
 }
@@ -217,27 +219,28 @@ int main(int argc, char** argv) {
         CHECK(pk > 0.05f, "the kick sample is silent");
     }
 
-    // aliasing: a kick pushed hard at a high pitch, so its harmonics reach the top and past it; every shape
+    // aliasing: a kick pushed to the maximum at a high pitch (297.3 Hz: its harmonics reach the top and past it), every
+    // shape; between its harmonics, in what is heard (100 Hz - 16 kHz). Without the anti-aliasing, for comparison.
     {
         static const char* TN[DT_N] = {"CLIP", "TANH", "FOLD", "RECT", "TUBE", "CRUSH"};
         std::vector<float> sine(8192);
-        for (size_t i = 0; i < sine.size(); ++i) sine[i] = std::sin(2 * kPi * 300.0f * (float)i / fs);
-        std::printf("aliasing, a 300 Hz kick at full DRIVE and DISTO, between its harmonics (the measure's floor %.1f dB):\n",
-                    inharmonicDb(sine, fs, 300.0f));
+        for (size_t i = 0; i < sine.size(); ++i) sine[i] = std::sin(2 * kPi * 297.3f * (float)i / fs);
+        std::printf("aliasing, a 297.3 Hz kick at full DRIVE and DISTO, between its harmonics, 100 Hz - 16 kHz (the measure's floor %.1f dB):\n",
+                    inharmonicDb(sine, fs, 297.3f));
         for (int t = 0; t < DT_N; ++t) {
-            Kick k; k.prepare(fs);
-            KickParams kp; kp.tune = 300; kp.drop = 0; kp.decayMs = 3000; kp.drive = 1; kp.disto = 1; kp.type = t;
-            kp.tone = 1; kp.click = 0; kp.punch = 0;
-            k.setParams(kp); k.trigger(1);
-            std::vector<float> x((size_t)fs / 2, 0.0f);
-            k.render(x.data(), (int)x.size());
-            std::vector<float> w(x.begin() + 4000, x.begin() + 4000 + 8192);
-            double sum = 0;
-            for (size_t i = 0; i < w.size(); ++i) sum += w[i] * (double)(i % 97);
-            std::printf("  (%s's print: %.6f)\n", TN[t], sum);
-            float db = inharmonicDb(w, fs, 300.0f);
-            std::printf("  %-5s %.1f dB\n", TN[t], db);
-            CHECK(db < -70.0f, "kick %s folds back: %.1f dB between its harmonics", TN[t], db);
+            float db[2];
+            for (int a = 0; a < 2; ++a) {
+                Kick k; k.prepare(fs);
+                KickParams kp; kp.tune = 297.3f; kp.drop = 0; kp.decayMs = 3000; kp.drive = 1; kp.disto = 1; kp.type = t;
+                kp.tone = 1; kp.click = 0; kp.punch = 0;
+                k.adaa = a == 1;
+                k.setParams(kp); k.trigger(1);
+                std::vector<float> x((size_t)fs / 2, 0.0f);
+                k.render(x.data(), (int)x.size());
+                db[a] = inharmonicDb(std::vector<float>(x.begin() + 8000, x.begin() + 8000 + 8192), fs, 297.3f);
+            }
+            std::printf("  %-5s %.1f dB  (without its anti-aliasing %.1f dB)\n", TN[t], db[1], db[0]);
+            CHECK(db[1] < -70.0f, "kick %s folds back: %.1f dB between its harmonics", TN[t], db[1]);
         }
     }
 
