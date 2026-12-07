@@ -9,6 +9,27 @@ namespace lbx {
 enum DistoType { DT_CLIP, DT_TANH, DT_FOLD, DT_RECT, DT_TUBE, DT_CRUSH, DT_N };
 // the tail from TAIL AT: as it comes (CLASSIC), a clean sine (CLEAN), the drive rising along it (DIRTY), cut short (CHOP)
 enum TailMode { TM_CLASSIC, TM_CLEAN, TM_DIRTY, TM_CHOP, TM_N };
+// WRECK (the FM-1's, rethought for no aliasing): an octave up (OCT: the wave squared), a ring at a ratio of the kick's
+// own pitch (RING), an octave down (SUB: a sine at half its phase), a diode's lopsided clip, tape's soft one, a biased
+// tanh; after the distortion and SCREAM, before the clean tail and the SUB SPLIT's lows
+enum WreckType { WR_OFF, WR_OCT, WR_RING, WR_SUB, WR_DIODE, WR_TAPE, WR_BIAS, WR_N };
+inline const char* wreckName(int i) {
+    static const char* N[WR_N] = {"OFF", "OCT", "RING", "SUB", "DIODE", "TAPE", "BIAS"};
+    return N[i < 0 || i >= WR_N ? 0 : i];
+}
+
+// first-order antiderivative anti-aliasing of a shape f with its integral F, in double: (F(x) - F(x')) / (x - x')
+struct Adaa1 {
+    double xp = 0, Fp = 0;
+    bool first = true;
+    template <class Ff, class FF> double run(double x, Ff f, FF F) {
+        double Fx = F(x);
+        if (first) { first = false; xp = x; Fp = Fx; return f(x); }
+        double dx = x - xp, y = std::fabs(dx) > 1e-6 ? (Fx - Fp) / dx : f(0.5 * (x + xp));
+        xp = x; Fp = Fx;
+        return y;
+    }
+};
 
 struct KickParams {
     float tune = 45.0f;      // Hz: where the pitch lands
@@ -38,6 +59,11 @@ struct KickParams {
     float body = 1.0f;       // 0..1: the synthesized kick (0: the sample alone)
     float smpLevel = 1.0f;   // 0..1: an imported kick, a layer into the PRE EQ and the distortion
     float smpTune = 0.0f;    // semitones
+    float scream = 0.0f;     // 0..1: SCREAM, a second, harder stage after the distortion
+    int wreck = WR_OFF;      // WRECK: WR_*
+    float wrAmt = 0.5f, wrTone = 0.5f, wrMix = 1.0f;   // how hard; its top (RING: the ratio, 1x-8x the pitch); dry / wet
+    float mbLow = 0.0f, mbMid = 0.0f, mbHigh = 0.0f;   // MB DRIVE: each band driven, 0..1
+    float mbSplit = 150.0f;  // Hz: LOW under it, MID to 5x it, HIGH above
 };
 
 class Kick {
@@ -73,7 +99,20 @@ public:
         if (p.xfreq > 0) {
             xLo1.lowpass(hs, p.xfreq, 0.707f); xLo2.lowpass(hs, p.xfreq, 0.707f);
         }
+        scrOn = p.scream > 1e-4f;
+        wrOn = p.wreck > WR_OFF && p.wreck < WR_N && p.wrMix > 1e-4f;
+        if (wrOn) {
+            wrLp.lowpass(hs, 1200.0f * std::exp2(p.wrTone * 4.0f), 0.707f);
+            wrHp.highpass(hs, 30.0f, 0.707f);
+        }
+        mbOn = p.mbLow > 1e-4f || p.mbMid > 1e-4f || p.mbHigh > 1e-4f;
+        if (mbOn) {
+            float sp = std::clamp(p.mbSplit, 40.0f, 800.0f);
+            mbL1.lowpass(hs, sp, 0.707f); mbL2.lowpass(hs, sp, 0.707f);
+            mbM1.lowpass(hs, sp * 5.0f, 0.707f); mbM2.lowpass(hs, sp * 5.0f, 0.707f);
+        }
     }
+
     // the screen's curves: the pitch and the level over time, the PRE EQ and KICK EQ responses, the distortion's shape
     static double pitchAt(const KickParams& q, double t) { return q.tune * std::exp2(q.drop * std::exp(-t * 1000.0 / std::max(q.dropMs, 1.0f)) / 12.0); }
     static double ampAt(const KickParams& q, double t) {
@@ -114,6 +153,8 @@ public:
         carry = y4;
         carryK = 1.0f;
         ph = 0;
+        subPh = 0;
+        ringPh = 0;
         clickN.s = 0x9e3779b9u;
     }
     bool active() const { return on || carryK > 0; }
@@ -146,6 +187,10 @@ private:
         double f = (double)p.tune * pm * std::exp2((double)p.drop * std::exp(-ts * 1000.0 / std::max((double)p.dropMs, 1.0)) / 12.0);
         ph += f / (double)hs;
         if (ph >= 1) ph -= 1;
+        if (wrOn) {   // WRECK's own phases: half the kick's (SUB), a ratio of it (RING)
+            subPh += 0.5 * f / (double)hs; if (subPh >= 1) subPh -= 1;
+            ringPh += f * std::exp2(3.0 * (double)p.wrTone) / (double)hs; ringPh -= std::floor(ringPh);
+        }
         double th0 = 6.283185307179586 * ph, body = std::sin(th0);
         if (harmOn) body += p.harm[0] * std::sin(2 * th0) + p.harm[1] * std::sin(3 * th0) + p.harm[2] * std::sin(4 * th0) + p.harm[3] * std::sin(5 * th0);
         // the amplitude: 0.6 ms up, then the tail's curve
@@ -175,13 +220,68 @@ private:
         x = eqH.run(eqM.run(eqL.run(x)));
         x *= (1.0 + p.drive * 14.0) * (shaped ? driveAt(p, ts) : 1.0);
         float y = toneLp.run(shape(x));
+        if (scrOn) y = (float)scream(y);
+        if (wrOn) y = (float)wreckRun(y, amp);
         if (shaped) {
             double w = cleanAt(p, ts);
             if (w > 0) y = (float)((1 - w) * y + w * std::sin(th0) * amp * cleanScale);   // the clean tail, its level met
             double ch = chopAt(p, ts);
             if (ch < 1) { y *= (float)ch; lows *= ch; if (ch <= 0 && !sOn) on = false; }
         }
-        return y4 = (y + (float)lows) * p.level * vel + c;
+        double out = (double)y + lows;
+        if (mbOn) out = mbDrive(out);
+        return y4 = (float)out * p.level * vel + c;
+    }
+    // SCREAM: tanh driven up to 9x, cross-faded in over its first third (0: as before)
+    double scream(double y) {
+        double g = 1.0 + 8.0 * p.scream, m = std::min(1.0, 3.0 * (double)p.scream);
+        double w = 0.9 * scrA.run(y * g, [](double v) { return std::tanh(v); }, [](double v) { return logcosh(v); });
+        return y + m * (w - y);
+    }
+    double wreckRun(double y, double amp) {
+        double a = p.wrAmt, w = y;
+        switch (p.wreck) {
+        case WR_OCT: {   // the octave up: y^2 (a square's band is twice the wave's, under 4x's Nyquist: nothing folds back),
+            double y2 = y * y;   // y^4 with AMOUNT (the octave over it); the offset they carry taken off by a 30 Hz highpass
+            w = wrLp.run(wrHp.run(1.5 * ((1.0 - a) * y2 + a * 2.0 * y2 * y2)));
+            break;
+        }
+        case WR_RING: w = y * (1.0 - a + a * std::sin(6.283185307179586 * ringPh)); break;
+        case WR_SUB: w = wrLp.run(y + 1.2 * a * std::sin(6.283185307179586 * subPh) * amp); break;
+        case WR_DIODE: {   // one side clips soft and late, the other early: 1 - e^-x, -k (1 - e^(x / k))
+            double g = 1.0 + 7.0 * a;
+            constexpr double k = 0.35;
+            w = wrLp.run(0.9 * wrA.run(y * g,
+                [](double v) { return v >= 0 ? 1.0 - std::exp(-v) : -k * (1.0 - std::exp(v / k)); },
+                [](double v) { return v >= 0 ? v + std::exp(-v) - 1.0 : -k * v + k * k * (std::exp(v / k) - 1.0); }));
+            break;
+        }
+        case WR_TAPE: {   // x / (1 + |x|), its top darker
+            double g = 1.0 + 5.0 * a;
+            w = wrLp.run(1.1 * wrA.run(y * g, [](double v) { return v / (1.0 + std::fabs(v)); },
+                                       [](double v) { double u = std::fabs(v); return u - std::log1p(u); }));
+            break;
+        }
+        case WR_BIAS: {   // tanh(x + b) - tanh(b): lopsided, even harmonics
+            double g = 1.0 + 5.0 * a, b = 0.15 + 0.85 * a, tb = std::tanh(b);
+            w = wrLp.run(0.9 * wrA.run(y * g, [b, tb](double v) { return std::tanh(v + b) - tb; },
+                                       [b, tb](double v) { return logcosh(v + b) - logcosh(b) - tb * v; }));
+            break;
+        }
+        }
+        return y + (double)p.wrMix * (w - y);
+    }
+    // MB DRIVE: LOW under SPLIT, MID to 5x it, HIGH above (each the rest minus what is under: they sum back exactly), each
+    // band tanh driven up to 10x, cross-faded in over its first quarter (0: the band untouched)
+    double mbDrive(double s) {
+        double lo = mbL2.run(mbL1.run(s)), r = s - lo, mid = mbM2.run(mbM1.run(r)), hi = r - mid;
+        auto band = [](double x, double d, Adaa1& st) {
+            if (d <= 1e-4) return x;
+            double g = 1.0 + 9.0 * d, m = std::min(1.0, 4.0 * d);
+            double w = st.run(x * g, [](double v) { return std::tanh(v); }, [](double v) { return logcosh(v); }) / g * (1.0 + 2.0 * d);
+            return x + m * (w - x);
+        };
+        return band(lo, p.mbLow, mbA[0]) + band(mid, p.mbMid, mbA[1]) + band(hi, p.mbHigh, mbA[2]);
     }
     // the shapes and their antiderivatives: the distortion is taken as (F(x) - F(x')) / (x - x') between two samples
     // (first-order antiderivative anti-aliasing), on top of the 4x: what it adds past Nyquist falls far faster. In
@@ -247,7 +347,10 @@ private:
     bool sOn = false;
     BiquadD eqL, eqM, eqH, xLo1, xLo2;
     Biquad toneLp, pqL, pqM, pqH;
-    bool postOn = false, harmOn = false, shaped = false;
+    bool postOn = false, harmOn = false, shaped = false, scrOn = false, wrOn = false, mbOn = false;
+    double subPh = 0, ringPh = 0;
+    Adaa1 scrA, wrA, mbA[3];
+    BiquadD wrLp, wrHp, mbL1, mbL2, mbM1, mbM2;
     double cleanScale = 1.0;
     Down<OS> down;
 };

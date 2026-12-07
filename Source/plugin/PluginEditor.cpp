@@ -814,6 +814,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("master", "MASTER", th::accent);
     chip("brkmix", "BREAK MIX", th::snare);
     chip("chaos", "CHAOS", th::snare);
+    chip("sculpt", "SCULPT", th::kick);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -1087,8 +1088,9 @@ void Main::resized() {
     const int top = 566, kw = 640;
     kickName = {X, top, 70, 40};
     kickSel.setBounds(X + 70, top + 6, 230, 28);
-    typeSel.setBounds(X + 308, top + 6, 160, 28);
-    chips[0]->setBounds(X + kw - 158, top + 6, 150, 28);   // EDIT KICK
+    typeSel.setBounds(X + 308, top + 6, 150, 28);
+    chips[12]->setBounds(X + kw - 176, top + 6, 80, 28);   // SCULPT
+    chips[0]->setBounds(X + kw - 92, top + 6, 84, 28);     // EDIT KICK
     for (int i = 0; i < 9; ++i) kickKnobs[i]->setBounds(X + 8 + i * 69, top + 40, 66, 96);
     kickMini->setBounds(X + 10, top + 146, 400, 94);
     kickKnobs[9]->setBounds(X + 416, top + 144, 66, 96);   // LEVEL

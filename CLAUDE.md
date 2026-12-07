@@ -40,7 +40,7 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap master brkmix chaos (MasterView: the short-term loudness and the limiter's
+kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt (MasterView: the short-term loudness and the limiter's
 reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
@@ -70,6 +70,16 @@ The processor: `padFn[12]` / `padLatch[12]` (R8 R16 R32 DUB REV FRZ GAT X2 X4 TR
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
+
+SCULPT (7 Dec 2026, the FM-1's SCREAM, WRECK, MB DRIVE, rethought for no aliasing): Kick.h after the distortion and
+its TONE: `scream` (tanh up to 9x, ADAA, cross-faded in over its first third), `wreckRun` (WR_*: OCT y^2 then y^4, band
+limited by construction, a 30 Hz highpass for the offset; RING y x sin of the kick's own phase x 2^(3 TONE); SUB a sine
+at half the kick's phase; DIODE TAPE BIAS shapes with their integrals through `Adaa1`; then TONE's lowpass, MIX), then
+the clean tail, the lows, `mbDrive` (LR4 at SPLIT and 5x it, each band the rest minus the one under: they sum back;
+tanh ADAA each). `scrOn` / `wrOn` / `mbOn`: off, the code before (lbx_render checks sample for sample, and each
+setting's change). |x| was tried for OCT: -66 dB, its corner too sharp. Parameters k_scream k_wreck k_wramt k_wrtone
+k_wrmix k_mbl k_mbm k_mbh k_mbsplit; the window `sculpt` (SculptView: the first 80 ms with and without them, the bands,
+SPLIT dragged), its chip by EDIT KICK and in the KICK editor's DISTORTION card.
 
 CHAOS (7 Dec 2026, the FM-1's HOME › CHAOS / CHAOS+, rethought): Source/engine/Chaos.h `chaosAt` (a pure function: the
 seed, the epoch, the step's place in the break lane hashed, `chHash`, never rng: another slice of the same role, S then

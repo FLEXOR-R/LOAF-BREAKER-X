@@ -23,6 +23,10 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **SCULPT** (the SCULPT button by EDIT KICK): SCREAM, a second, harder stage after the distortion; WRECK (OCT the
+  octave up, RING at 1x-8x the kick's own pitch, SUB an octave down, DIODE, TAPE, BIAS; AMOUNT, TONE, MIX); MB DRIVE, the
+  kick in three bands (LOW under SPLIT, MID to 5x it, HIGH), each driven. All anti-aliased like the distortion; the
+  window draws the kick with and without them.
 - **CHAOS** (the CHAOS button by BREAK MIX): the break varied, each step another slice of its own role (a snare for
   a snare), turned round or rolled; AMOUNT, REVERSE, ROLLS, SEED; EVOLVE (the same every loop, or a new variation every
   1, 2, 4, 8 loops, counted from the DAW's position: the same in every playback); TARGET (ALL, NO KICK, SNARES, HATS);

@@ -73,6 +73,16 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("k_body", "Kick Body", 1.0f);
     pct("k_smp", "Kick Sample", 1.0f);
     f("k_smptune", "Kick Sample Tune", -12.0f, 12.0f, 0.0f, 1.0f, "st");
+    // SCREAM, WRECK, MB DRIVE (all off to start: the kick as before)
+    pct("k_scream", "Kick Scream", 0.0f);
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"k_wreck", 1}, "Kick Wreck", StringArray{"OFF", "OCT", "RING", "SUB", "DIODE", "TAPE", "BIAS"}, 0));
+    pct("k_wramt", "Kick Wreck Amount", 0.5f);
+    pct("k_wrtone", "Kick Wreck Tone", 0.5f);
+    pct("k_wrmix", "Kick Wreck Mix", 1.0f);
+    pct("k_mbl", "Kick MB Drive Low", 0.0f);
+    pct("k_mbm", "Kick MB Drive Mid", 0.0f);
+    pct("k_mbh", "Kick MB Drive High", 0.0f);
+    f("k_mbsplit", "Kick MB Drive Split", 40.0f, 800.0f, 150.0f, 150.0f, "Hz");
     // the drums
     const char* dn[3] = {"s", "h", "c"};
     const char* dl[3] = {"Snare", "Hat", "Clap"};
@@ -154,7 +164,8 @@ Processor::Processor()
     raw.k_type = g("k_type"); raw.k_tone = g("k_tone"); raw.k_xsub = g("k_xsub"); raw.k_eql = g("k_eql");
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
     for (auto id : {"k_eqlhz", "k_eqlq", "k_eqmq", "k_eqhhz", "k_eqhq", "k_pl", "k_plhz", "k_pm", "k_pmhz", "k_pmq", "k_ph", "k_phhz",
-                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
+                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "k_scream", "k_wreck", "k_wramt", "k_wrtone", "k_wrmix",
+                    "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode"})
         more[id] = g(id);
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
@@ -221,6 +232,8 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     k.postHigh = mv("k_ph"); k.postHighHz = mv("k_phhz"); k.attackMs = mv("k_attack"); k.clickHz = mv("k_clickhz");
     k.tailMode = (int)mv("k_tail"); k.tailAtMs = mv("k_tailat"); k.denvDepth = mv("k_denv"); k.denvMs = mv("k_denvms");
     k.harm[0] = mv("k_h2"); k.harm[1] = mv("k_h3"); k.harm[2] = mv("k_h4"); k.harm[3] = mv("k_h5");
+    k.scream = mv("k_scream"); k.wreck = (int)mv("k_wreck"); k.wrAmt = mv("k_wramt"); k.wrTone = mv("k_wrtone"); k.wrMix = mv("k_wrmix");
+    k.mbLow = mv("k_mbl"); k.mbMid = mv("k_mbm"); k.mbHigh = mv("k_mbh"); k.mbSplit = mv("k_mbsplit");
     engine.setKick(k);
     for (int d = 0; d < 3; ++d) {
         lbx::DrumParams dp;
@@ -413,6 +426,8 @@ lbx::KickParams Processor::currentKick() const {
     k.postHigh = v("k_ph"); k.postHighHz = v("k_phhz"); k.attackMs = v("k_attack"); k.clickHz = v("k_clickhz");
     k.tailMode = (int)v("k_tail"); k.tailAtMs = v("k_tailat"); k.denvDepth = v("k_denv"); k.denvMs = v("k_denvms");
     k.harm[0] = v("k_h2"); k.harm[1] = v("k_h3"); k.harm[2] = v("k_h4"); k.harm[3] = v("k_h5");
+    k.scream = v("k_scream"); k.wreck = (int)v("k_wreck"); k.wrAmt = v("k_wramt"); k.wrTone = v("k_wrtone"); k.wrMix = v("k_wrmix");
+    k.mbLow = v("k_mbl"); k.mbMid = v("k_mbm"); k.mbHigh = v("k_mbh"); k.mbSplit = v("k_mbsplit");
     return k;
 }
 lbx::DrumParams Processor::currentDrum(int d) const {
@@ -441,6 +456,8 @@ void Processor::applyKickPreset(int i) {
     set("k_ph", k.postHigh); set("k_phhz", k.postHighHz); set("k_attack", k.attackMs); set("k_clickhz", k.clickHz);
     set("k_tail", (float)k.tailMode); set("k_tailat", k.tailAtMs); set("k_denv", k.denvDepth); set("k_denvms", k.denvMs);
     set("k_h2", k.harm[0]); set("k_h3", k.harm[1]); set("k_h4", k.harm[2]); set("k_h5", k.harm[3]);
+    set("k_scream", k.scream); set("k_wreck", (float)k.wreck); set("k_wramt", k.wrAmt); set("k_wrtone", k.wrTone); set("k_wrmix", k.wrMix);
+    set("k_mbl", k.mbLow); set("k_mbm", k.mbMid); set("k_mbh", k.mbHigh); set("k_mbsplit", k.mbSplit);
 }
 
 // ---- imports ----

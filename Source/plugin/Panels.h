@@ -169,6 +169,21 @@ private:
     int shownW = 0;
 };
 
+// SCULPT: the kick's first 80 ms with SCREAM, WRECK and MB DRIVE (in colour) over it without them (grey), and MB
+// DRIVE's three bands along a frequency axis, each as high as it is driven (SPLIT dragged)
+class SculptView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent& e) override { mouseDrag(e); }
+    void mouseDrag(const juce::MouseEvent&) override;
+private:
+    juce::int64 signature() override;
+    juce::Rectangle<float> bandsArea() const { return getLocalBounds().toFloat().reduced(8, 6).removeFromRight(260.0f).withTrimmedTop(16); }
+    std::vector<float> with, without;
+    juce::int64 rendered = -1;
+};
+
 // CHAOS: the break lane of the pattern playing, step by step, what CHAOS makes of each (another slice of its role, turned
 // round, rolled), drawn from the same hash the sound uses: what you see is what plays this loop
 class ChaosView : public Curve {

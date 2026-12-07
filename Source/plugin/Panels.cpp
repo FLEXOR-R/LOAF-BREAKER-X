@@ -630,6 +630,87 @@ void MasterView::paint(Graphics& g) {
     row("LIMITER", lg, "dB", lg < -0.05f ? th::kick : th::dim);
 }
 
+// ---- SCULPT ----
+
+int64 SculptView::signature() {
+    auto k = proc.currentKick();
+    int64 h = 1469598103934665603LL;
+    auto* b = reinterpret_cast<const uint8*>(&k);
+    for (size_t i = 0; i < sizeof k; ++i) h = (h ^ b[i]) * 1099511628211LL;
+    return h ^ (int64)(pointer_sized_int)proc.sampleAt(0);
+}
+void SculptView::mouseDrag(const MouseEvent& e) {
+    auto a = bandsArea();
+    if (!a.contains(e.position) && !e.mouseWasDraggedSinceMouseDown()) return;
+    pnl::set(proc, "k_mbsplit", (float)jlimit(40.0, 800.0, xf(a, jlimit(a.getX(), a.getRight(), e.position.x))));
+}
+void SculptView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    int64 sg = signature() + getWidth();
+    auto ba = bandsArea();
+    auto wa = r.reduced(8, 6).withTrimmedRight(ba.getWidth() + 14).withTrimmedTop(16);
+    const double secs = 0.08;
+    if (sg != rendered) {   // the kick rendered twice: as set, and without the three stages
+        rendered = sg;
+        auto k = proc.currentKick();
+        auto plain = k;
+        plain.scream = 0; plain.wreck = lbx::WR_OFF; plain.mbLow = plain.mbMid = plain.mbHigh = 0;
+        int W = jmax(1, (int)wa.getWidth());
+        for (int pass = 0; pass < 2; ++pass) {
+            lbx::Kick kick;
+            kick.prepare(48000);
+            kick.setParams(pass ? k : plain);
+            kick.setSample(proc.sampleAt(0));
+            kick.trigger(0.9f);
+            std::vector<float> x((size_t)(secs * 48000), 0.0f);
+            kick.render(x.data(), (int)x.size());
+            auto& out = pass ? with : without;
+            out.assign((size_t)W * 2, 0.0f);
+            for (int i = 0; i < W; ++i) {
+                size_t a = x.size() * (size_t)i / (size_t)W, z = jmax(a + 1, x.size() * (size_t)(i + 1) / (size_t)W);
+                float mn = 0, mx = 0;
+                for (size_t j = a; j < z && j < x.size(); ++j) { mn = jmin(mn, x[j]); mx = jmax(mx, x[j]); }
+                out[(size_t)i * 2] = mn; out[(size_t)i * 2 + 1] = mx;
+            }
+        }
+    }
+    g.setFont(th::font(11, 1));
+    g.setColour(th::dim);
+    g.drawText("THE FIRST 80 MS  -  GREY WITHOUT THEM", (int)wa.getX(), (int)r.getY() + 3, (int)wa.getWidth(), 14, Justification::centredLeft, false);
+    float cy = wa.getCentreY(), amp = wa.getHeight() * 0.48f;
+    g.setColour(th::line);
+    g.drawHorizontalLine((int)cy, wa.getX(), wa.getRight());
+    for (int pass = 0; pass < 2; ++pass) {
+        const auto& v = pass ? with : without;
+        g.setColour(pass ? th::kick.withAlpha(0.85f) : th::dim.withAlpha(0.45f));
+        for (int i = 0; i < (int)v.size() / 2; ++i) {
+            float mn = jlimit(-1.2f, 1.2f, v[(size_t)i * 2]), mx = jlimit(-1.2f, 1.2f, v[(size_t)i * 2 + 1]);
+            g.fillRect(wa.getX() + (float)i, cy - mx * amp, 1.0f, jmax(1.0f, (mx - mn) * amp));
+        }
+    }
+    // MB DRIVE's bands
+    g.setColour(th::panel2);
+    g.fillRoundedRectangle(ba, 4);
+    float sp = pnl::get(proc, "k_mbsplit"), d[3] = {pnl::get(proc, "k_mbl"), pnl::get(proc, "k_mbm"), pnl::get(proc, "k_mbh")};
+    float xs[4] = {ba.getX(), fx(ba, sp), fx(ba, jmin(20000.0f, sp * 5.0f)), ba.getRight()};
+    static const char* BN[3] = {"LOW", "MID", "HIGH"};
+    const Colour bc[3] = {th::hat, th::snare, th::clap};
+    for (int i = 0; i < 3; ++i) {
+        float h = (ba.getHeight() - 16) * (0.06f + 0.94f * d[i]);
+        g.setColour(bc[i].withAlpha(d[i] > 0 ? 0.75f : 0.18f));
+        g.fillRect(xs[i] + 1, ba.getBottom() - h, xs[i + 1] - xs[i] - 2, h);
+        g.setColour(d[i] > 0.5f ? th::bg : th::ink);
+        g.drawText(BN[i], (int)xs[i], (int)ba.getBottom() - 16, (int)(xs[i + 1] - xs[i]), 14, Justification::centred, false);
+    }
+    g.setColour(th::accent);
+    g.fillRect(xs[1] - 1, ba.getY(), 2.0f, ba.getHeight());
+    g.setColour(th::dim);
+    g.drawText("MB DRIVE  -  SPLIT " + String(roundToInt(sp)) + " HZ (DRAG)", (int)ba.getX(), (int)r.getY() + 3, (int)ba.getWidth(), 14,
+               Justification::centredLeft, false);
+}
+
 // ---- CHAOS ----
 
 // the settings as the engine reads them (AMOUNT 0: what the CHS key plays, 40 %)
@@ -1124,6 +1205,10 @@ public:
         };
         clearSmp.onClick = [this] { proc.clearSample(0); repaint(); };
         addAndMakeVisible(load); addAndMakeVisible(clearSmp);
+        sculpt.text = "SCULPT"; sculpt.col = th::kick;   // SCREAM, WRECK, MB DRIVE: their own window
+        sculpt.onClick = [this] { if (auto* m = findParentComponentOfClass<Main>()) m->openPanel("sculpt"); };
+        sculpt.lit = [this] { auto* m = findParentComponentOfClass<Main>(); return m && m->panelOpen("sculpt"); };
+        addAndMakeVisible(sculpt);
         setSize(1236, 736);
         startTimerHz(10);
     }
@@ -1156,6 +1241,7 @@ public:
         cPre.setBounds(R, 0, RW, 300);
         pre->setBounds(R + 10, 34, RW - 20, 258);
         cDist.setBounds(R, 310, 398, 190);
+        sculpt.setBounds(R + 398 - 88, 314, 80, 24);
         dist->setBounds(R + 10, 344, 380, 148);
         cSub.setBounds(R + 406, 310, RW - 406, 190);
         sub->setBounds(R + 412, 344, RW - 418, 148);
@@ -1169,7 +1255,7 @@ public:
         g.drawText(s ? String(s->name) : String("NO SAMPLE: THE SYNTHESIS ALONE"), 377 + 116, 602, 604 - 377 - 124, 14, Justification::centredLeft, true);
     }
 private:
-    void timerCallback() override { for (auto* c : tails) c->repaint(); }
+    void timerCallback() override { for (auto* c : tails) c->repaint(); sculpt.repaint(); }
     Processor& proc;
     KickPreview preview;
     TimeCurve time;
@@ -1179,6 +1265,7 @@ private:
         cOut{"OUT  -  THE WAY THROUGH", th::accent}, cPre{"PRE EQ  -  INTO THE DISTORTION", th::snare},
         cDist{"DISTORTION", th::kick}, cSub{"SUB SPLIT", th::hat}, cPost{"KICK EQ  -  AFTER IT", th::clap};
     Selector preset;
+    Chip sculpt;
     TextButton hear{"HEAR"}, load{"LOAD A KICK SAMPLE"}, clearSmp{"SYNTHESIS ONLY"};
     std::vector<Knob*> kPitch, kBody, kTime, kHarm, kSample, kOut;
     OwnedArray<Knob> owned;
@@ -1200,6 +1287,65 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
     if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "sculpt") {
+        title = "SCULPT  -  SCREAM, WRECK, MB DRIVE";
+        auto* b = new Box();
+        auto* view = b->add(new SculptView(p));
+        auto scr = std::make_shared<std::vector<Knob*>>(), wr = std::make_shared<std::vector<Knob*>>(), mb = std::make_shared<std::vector<Knob*>>();
+        knobRow(*b, p, {{"k_scream", "SCREAM", false}}, th::kick, *scr);
+        knobRow(*b, p, {{"k_wramt", "AMOUNT", false}, {"k_wrtone", "TONE", false}, {"k_wrmix", "MIX", false}}, th::snare, *wr);
+        knobRow(*b, p, {{"k_mbl", "LOW", false}, {"k_mbm", "MID", false}, {"k_mbh", "HIGH", false}, {"k_mbsplit", "SPLIT", false}}, th::hat, *mb);
+        auto types = std::make_shared<std::vector<Chip*>>();
+        for (int i = 0; i < lbx::WR_N; ++i) {
+            auto* c = b->add(new Chip());
+            c->text = lbx::wreckName(i); c->col = i ? th::snare : th::dim;
+            c->onClick = [&p, i] { pnl::set(p, "k_wreck", (float)i); };
+            c->lit = [&p, i] { return (int)pnl::get(p, "k_wreck") == i; };
+            types->push_back(c);
+        }
+        auto* hint = b->add(new Label({}, {}));
+        hint->setColour(Label::textColourId, th::dim);
+        hint->setFont(th::font(12, 1));
+        auto cards = std::make_shared<std::vector<Card*>>();
+        for (auto [t, c] : {std::pair{"SCREAM", th::kick}, std::pair{"WRECK", th::snare}, std::pair{"MB DRIVE", th::hat}}) {
+            auto* cd = new Card(t, c);
+            b->owned.add(cd);
+            b->addAndMakeVisible(cd);
+            cd->toBack();
+            cards->push_back(cd);
+        }
+        // what TONE does for the type in use, said under it (polled: a type picked elsewhere too)
+        struct Hint : Timer {
+            Processor& p; Label* l;
+            Hint(Processor& pp, Label* ll) : p(pp), l(ll) { startTimerHz(8); timerCallback(); }
+            void timerCallback() override {
+                static const char* H[lbx::WR_N] = {"OFF: THE KICK AS IT IS", "OCT: THE OCTAVE UP, AMOUNT THE ONE OVER IT TOO",
+                                                   "RING: TONE THE RATIO, 1X TO 8X THE KICK'S PITCH", "SUB: AN OCTAVE DOWN, AMOUNT ITS LEVEL",
+                                                   "DIODE: ONE SIDE CLIPS EARLY", "TAPE: SOFT, ROUND", "BIAS: LOPSIDED, EVEN HARMONICS"};
+                l->setText(H[jlimit(0, lbx::WR_N - 1, (int)pnl::get(p, "k_wreck"))], dontSendNotification);
+            }
+        };
+        auto hinter = std::make_shared<Hint>(p, hint);
+        b->layout = [view, scr, wr, mb, types, hint, cards, hinter](Box& bx) {
+            const int kw = 66, kh = 84, top = bx.getHeight() - kh - 58;
+            view->setBounds(0, 0, bx.getWidth(), top - 8);
+            int x = 0;
+            (*cards)[0]->setBounds(x, top, kw + 16, bx.getHeight() - top);
+            place(*scr, x + 8, top + 44, kw, kh);
+            x += kw + 24;
+            int ww = bx.getWidth() - x - (4 * kw + 24) - 8;
+            (*cards)[1]->setBounds(x, top, ww, bx.getHeight() - top);
+            int cw = (ww - 16) / lbx::WR_N;
+            for (int i = 0; i < lbx::WR_N; ++i) (*types)[(size_t)i]->setBounds(x + 8 + i * cw, top + 30, cw - 3, 24);
+            place(*wr, x + 8, top + 58, kw, kh);
+            hint->setBounds(x + 8 + 3 * kw + 6, top + 60, ww - 3 * kw - 20, 40);
+            int mx = x + ww + 8;
+            (*cards)[2]->setBounds(mx, top, bx.getWidth() - mx, bx.getHeight() - top);
+            place(*mb, mx + 8, top + 44, kw, kh);
+        };
+        b->setSize(900, 420);
+        return std::unique_ptr<Component>(b);
+    }
     if (id == "chaos") {
         col = th::snare; title = "CHAOS  -  THE BREAK VARIED, THE SAME EVERY LOOP";
         auto* b = new Box();
