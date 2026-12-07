@@ -1221,7 +1221,13 @@ Box* gainBox(Processor& p, GainCurve::What what, int w, int h) {
         on->label = "ON"; on->labelW = 22;
         on->text = [&p] { return String(lbx::crossOnName((int)pnl::get(p, "x_on"))); };
         on->step = [&p](int d, bool) { pnl::set(p, "x_on", (float)(((int)pnl::get(p, "x_on") + d + 4) % 4)); };
-    } else if (what == GainCurve::DUCK) knobRow(*b, p, {{"duck", "DEPTH", false}, {"duck_rel", "RELEASE", false}}, th::accent, *ks);
+    } else if (what == GainCurve::DUCK) {
+        knobRow(*b, p, {{"duck", "DEPTH", false}, {"duck_rel", "RELEASE", false}}, th::accent, *ks);
+        on = b->add(new Selector());   // SPARE: the break's snares and / or hats left whole by the duck
+        on->label = "SPARE"; on->labelW = 46;
+        on->text = [&p] { static const char* N[4] = {"OFF", "SNARES", "HATS", "SNARES + HATS"}; return String(N[jlimit(0, 3, (int)pnl::get(p, "duck_spare"))]); };
+        on->step = [&p](int d, bool) { pnl::set(p, "duck_spare", (float)(((int)pnl::get(p, "duck_spare") + d + 4) % 4)); };
+    }
     else knobRow(*b, p, {{"b_filter", "FILTER", true}, {"b_reso", "RESO", false}}, th::accent, *ks);
     b->layout = [curve, ks, on](Box& bx) {
         int kh = 80, kw = 72;

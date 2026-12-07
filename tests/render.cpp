@@ -604,6 +604,19 @@ int main(int argc, char** argv) {
         CHECK(hh.kind & CH_ROLL && hs.kind & CH_ROLL && hh.rat == 2 && hs.rat == 3 && std::fabs(rh - 0.25f) < 0.12f && std::fabs(rs - 0.13f) < 0.12f,
               "CHAOS's rolls (%.2f, %.2f)", rh, rs);
         CHECK(same == 32 && diff > 8, "CHAOS isn't the same every loop, or EVOLVE changes nothing");
+        // the DUCK's SPARE: a kick on every step, the duck deep; SNARE spared: the snare slices whole, the hats ducked
+        chp = ChaosParams();   // (CHAOS off again)
+        auto duckRun = [&](int sp, std::vector<float>& o) {
+            mixSet = [sp](MixParams& m) { m.duck = 0.9f; m.duckRelMs = 200; m.duckSpare = sp; m.kick = 0; };
+            runLive(loop, 0, 0, 0, o, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+            mixSet = nullptr;
+        };
+        duckRun(DS_OFF, x);
+        float o6 = where(x, 6.5) / 6.5f, o5 = where(x, 5.5) / 5.5f;
+        duckRun(DS_SNARE, x);
+        float s6 = where(x, 6.5) / 6.5f, s5 = where(x, 5.5) / 5.5f;
+        std::printf("DUCK SPARE: off, a snare slice at %.2f, a hat at %.2f; SNARE spared, the snare at %.2f, the hat at %.2f\n", o6, o5, s6, s5);
+        CHECK(o6 < 0.6f && o5 < 0.6f && s6 > 0.97f && s5 < 0.6f, "the DUCK's SPARE");
         rb.roles.fill(0);
     }
 

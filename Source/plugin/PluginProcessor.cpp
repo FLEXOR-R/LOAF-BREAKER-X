@@ -132,6 +132,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         pct((id + "_mix").toRawUTF8(), ("FX " + n + " Mix").toRawUTF8(), 0.35f);
     }
     // the black keys' settings
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"duck_spare", 1}, "Duck Spare", StringArray{"OFF", "SNARES", "HATS", "SNARES + HATS"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"r_start", 1}, "Rolls Start", StringArray{"NEXT 16TH", "NOW", "NEXT 8TH", "NEXT BEAT"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kbr_mode", 1}, "Kill Break Mode", StringArray{"CUT", "FADE"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kil_link", 1}, "Kill Kick Link", StringArray{"OFF", "FX 1", "FX 2", "FX 3", "FX 4"}, 0));
@@ -191,7 +192,7 @@ Processor::Processor()
                     "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "k_scream", "k_wreck", "k_wramt", "k_wrtone", "k_wrmix",
                     "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode",
-                    "r_start", "kbr_mode", "kil_link", "kil_lmode"})
+                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare"})
         more[id] = g(id);
     for (int i = 1; i <= 4; ++i)
         for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
@@ -305,7 +306,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.kick = v(raw.m_kick); m.drums = v(raw.m_drums); m.brk = v(raw.b_level); m.master = v(raw.master);
     m.brkPitch = v(raw.b_pitch); m.brkFilter = v(raw.b_filter); m.duck = v(raw.duck); m.swing = v(raw.swing); m.tempo = v(raw.tempo);
     m.brkKeep = v(raw.b_keep) > 0.5f;
-    m.duckRelMs = mv("duck_rel"); m.brkReso = mv("b_reso");
+    m.duckRelMs = mv("duck_rel"); m.duckSpare = (int)mv("duck_spare"); m.brkReso = mv("b_reso");
     m.bmKick = mv("bm_kick"); m.bmSnare = mv("bm_snare"); m.bmHat = mv("bm_hat"); m.bmActive = (int)mv("bm_active");
     m.crossAmt = mv("x_amt"); m.crossLen = mv("x_len"); m.crossRet = mv("x_ret"); m.crossOn = (int)mv("x_on");
     m.chaos.amount = mv("c_amt"); m.chaos.rev = mv("c_rev"); m.chaos.rolls = mv("c_rolls"); m.chaos.seed = (int)mv("c_seed");

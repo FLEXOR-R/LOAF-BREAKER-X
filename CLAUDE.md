@@ -81,6 +81,11 @@ state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audi
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
 
+The DUCK's SPARE (7 Dec 2026, the FM-1's D SPARE): MixParams.duckSpare (DS_OFF SNARE HAT BOTH); Breaks.h Voice.roles
+(the slice's own, R_*), `rolesSounding`; the mix loop's duck gain b = duckG + (1 - duckG) x spareG, spareG following the
+slice sounding (bp's) 5 ms each way. Parameter duck_spare, the DUCK window's SPARE selector. lbx_render: a kick on every
+step, SNARE spared: the snares whole, the hats ducked.
+
 SPLIT (7 Dec 2026, the FM-1's A + B): Pattern.brkB (0 none, 1..128 a break's index + 1); Engine.h two players, `brk`
 (A) and `brkB`, `bp` the one the steps play (rolls, FREEZE, HALF, the events, CROSS, pickSlice all through it; both
 rendered, both given the speed, the role gains, the ramps: `rampBoth`, `stopBreak`); onStep switches to B on the

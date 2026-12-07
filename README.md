@@ -23,6 +23,8 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **The DUCK's SPARE** (the DUCK window): the break's snares, hats or both left whole under the kick, the rest
+  ducked.
 - **SPLIT** (the BREAK lane's right click): a pattern's bars 2 and 4 from another break, at the tempo, with that
   break's own Slice Map (B.KICK B.SNARE B.HAT find its kicks, snares, hats); the lane shows A+B.
 - **UNDO / REDO** of the patterns: the arrows by the MIDI chip, Ctrl / Cmd + Z, Ctrl / Cmd + Shift + Z or Ctrl + Y;

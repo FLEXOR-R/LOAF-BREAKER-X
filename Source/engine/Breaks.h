@@ -123,6 +123,7 @@ public:
     const Break* get() const { return br; }
     // where in the break the voice playing is, 0..1 (the screen's playhead), or -1
     float position() const { const Voice& c = v[cur]; return br && c.on && br->len() ? (float)(c.pos / br->len()) : -1.0f; }
+    uint8_t rolesSounding() const { return v[cur].on && !v[cur].fading ? v[cur].roles : 0; }   // (R_*)
     int sliceSounding() const { return v[cur].on && !v[cur].fading ? v[cur].slice : -1; }
     // the speed: the tempo over the break's (KEEP PITCH: none of it), times the file's rate over ours, times the pitch
     void setSpeed(float tempo, float pitchSemis, bool keepPitch = false) {
@@ -143,6 +144,7 @@ public:
         n.on = true; n.slice = s; n.gain = o.gain;
         {   // BREAK MIX: the slice's role, a snare's first, then a kick's, then a hat's
             uint8_t r = br->roles[(size_t)s & 127];
+            n.roles = r;
             n.role = (r & R_S) ? 2 : (r & R_K) ? 1 : (r & R_H) ? 3 : 0;
             if (n.role && !(o.mixRoles & (n.role == 1 ? R_K : n.role == 2 ? R_S : R_H))) n.role = 0;
         }
@@ -218,6 +220,7 @@ private:
         float fade = 0, in = 0, gain = 1, dir = 1, rate = 1, rateD = 0, rateM = 1;
         int slice = 0, gate = 0, rampLeft = 0;
         uint8_t role = 0;   // 1 kick, 2 snare, 3 hat: the BREAK MIX level it takes; 0 none
+        uint8_t roles = 0;  // the slice's own (R_*: the DUCK's SPARE)
     };
     static void applyFx(Voice& x, int fx, float stepLen) {
         float L = std::max(stepLen, 64.0f);

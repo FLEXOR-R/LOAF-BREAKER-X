@@ -111,6 +111,7 @@ struct MixParams {
     float tempo = 170;       // the tempo when the host doesn't give one
     bool brkKeep = false;    // KEEP PITCH: the break's slices at their own speed whatever the tempo
     float duckRelMs = 70;    // how fast the break comes back after a kick
+    int duckSpare = 0;       // DS_*: the break's slices of those roles left whole by the DUCK (the FM-1's D SPARE)
     float brkReso = 0.2f;    // the DJ filter's resonance, 0..1
     // CROSS: a kick landing with a snare gives way to it (its attack lowered, its tail kept), as the FM-1's
     float crossAmt = 0;      // 0..1 how far it goes down (0: off)
@@ -131,6 +132,7 @@ struct MixParams {
     int kilLinkMode = 0;   // 0 the slot off while the kicks are killed, 1 on only then
 };
 enum RollStart { RS_GRID, RS_NOW, RS_8TH, RS_BEAT, RS_N };
+enum DuckSpare { DS_OFF, DS_SNARE, DS_HAT, DS_BOTH, DS_N };
 enum KbrMode { KB_CUT, KB_FADE, KB_N };
 enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
 inline const char* bmActiveName(int i) {
@@ -314,8 +316,13 @@ public:
         float pl = 0, pr = 0, gmin = 1;
         float kg = mix.kick, dg = mix.drums, bg = mix.brk, mg = mix.master;
         bool so[3] = {stemOn[0].load(), stemOn[1].load(), stemOn[2].load()};
+        // the DUCK's SPARE: while the slice sounding has a role spared, the duck lets it through (5 ms each way); the
+        // break's own delay (kKickLag) is short beside it
+        uint8_t spMask = mix.duckSpare == DS_SNARE ? R_S : mix.duckSpare == DS_HAT ? R_H : mix.duckSpare == DS_BOTH ? (uint8_t)(R_S | R_H) : 0;
+        float spT = spMask && (bp->rolesSounding() & spMask) ? 1.0f : 0.0f, spK = 1.0f - std::exp(-1.0f / (0.005f * fs));
         for (int i = 0; i < n; ++i) {
-            float b = duckG;
+            if (spT > 0 || spareG > 0) { spareG += (spT - spareG) * spK; if (spareG < 1e-4f && spT == 0) spareG = 0; }
+            float b = duckG + (1.0f - duckG) * spareG;
             duckG += (1.0f - duckG) * duckRel;
             float kL = bufK[(size_t)i] * kg * mg, kR = kRight[i] * kg * mg;
             float dL = dDL.run(bufDL[(size_t)i]) * dg * mg, dR = dDR.run(bufDR[(size_t)i]) * dg * mg;
@@ -669,7 +676,7 @@ private:
     int rollNow = 0;
     bool chsNow = false;
     bool kbCut = false;
-    float kbG = 1.0f;
+    float kbG = 1.0f, spareG = 0.0f;
     bool kkNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1;
