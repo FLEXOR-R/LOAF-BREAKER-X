@@ -42,9 +42,12 @@ jobs:
           unzip -q pv.zip && chmod +x pluginval
           xvfb-run -a ./pluginval --strictness-level 5 --skip-gui-tests --validate "build/LoafBreakerX_artefacts/Release/VST3/LOAF BREAKER X.vst3"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: linux-checks
-          path: out/
+          path: |
+            out/
+            build/lbx_render
 
   windows:
     needs: linux

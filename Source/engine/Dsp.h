@@ -82,14 +82,14 @@ struct Down {
         for (int i = 0; i < L; ++i) {
             double m = i - (L - 1) / 2.0, x = 2 * m / (L - 1);
             double sinc = 2 * i == L - 1 ? 2 * fc : std::sin(2 * 3.14159265358979 * fc * m) / (3.14159265358979 * m);
-            h[i] = (float)(sinc * bessel(beta * std::sqrt(std::max(0.0, 1 - x * x))) / i0b);
-            sum += h[i];
+            h[(size_t)i] = (float)(sinc * bessel(beta * std::sqrt(std::max(0.0, 1 - x * x))) / i0b);
+            sum += h[(size_t)i];
         }
-        for (int i = 0; i < L; ++i) h[i] = (float)(h[i] / sum);
+        for (int i = 0; i < L; ++i) h[(size_t)i] = (float)(h[(size_t)i] / sum);
     }
     float run(const float* x) {   // x[0..R-1], oldest first
         for (int k = 0; k < R; ++k) {
-            buf[pos] = buf[pos + L] = x[k];
+            buf[(size_t)pos] = buf[(size_t)(pos + L)] = x[k];
             pos = pos + 1 == L ? 0 : pos + 1;
         }
         const float* p = buf + pos;   // the last L samples, oldest first
