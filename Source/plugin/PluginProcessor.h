@@ -47,6 +47,12 @@ public:
     lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
     void commit(int i);
     void applyKickPreset(int i);
+    void applyKick(const lbx::KickParams& k);       // the KICK knobs set to a whole kick (told to the host)
+    // the kick memories M1-M8: the knobs stored, recalled; a pattern may play one (Pattern.kick)
+    lbx::KickParams kmem[lbx::kKickMems];
+    bool kmemSet[lbx::kKickMems] = {};
+    void storeKickMem(int i);
+    bool recallKickMem(int i);
     void applyDrumPreset(int d, int i);   // 0 snare, 1 hat, 2 clap; lbx::drumPresets
     lbx::KickParams currentKick() const;            // the kick as its knobs are now (the screen's pictures)
     lbx::DrumParams currentDrum(int d) const;       // 0 snare, 1 hat, 2 clap

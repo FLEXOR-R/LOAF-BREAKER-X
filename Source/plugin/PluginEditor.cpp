@@ -443,6 +443,13 @@ void SeqGrid::paint(Graphics& g) {
         g.setColour(lbx::breakLane(l) ? th::ink : lc);
         g.setFont(th::font(14, 2));
         g.drawText(LANE[l], lab.withTrimmedLeft(10), Justification::centredLeft, false);
+        if (l == lbx::L_KICK && P.kick) {   // the pattern plays a kick memory
+            g.setColour(th::kick);
+            g.fillRoundedRectangle(lab.withTrimmedLeft(44).withWidth(26).reduced(0, 5), 3);
+            g.setColour(th::bg);
+            g.setFont(th::font(11, 2));
+            g.drawText("M" + String(P.kick), lab.withTrimmedLeft(44).withWidth(26), Justification::centred, false);
+        }
         if (l >= lbx::L_KICK && proc.sampleAt(l - lbx::L_KICK)) {
             g.setColour(th::accent);
             g.setFont(th::font(10, 2));
@@ -1029,9 +1036,27 @@ void Main::laneMenu(int l) {
     m.addItem(15, "CLEAR THE LANE");
     for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64}) len.addItem(100 + n, String(n) + " STEPS", true, proc.model[grid.editing].len[l] == n);
     m.addSubMenu("LENGTH", len);
+    if (l == lbx::L_KICK) {   // the pattern's kick: the knobs, or a memory (M1-M8, stored from the KICK editor)
+        PopupMenu km, st;
+        int cur = proc.model[grid.editing].kick;
+        km.addItem(200, "THE KICK KNOBS", true, cur == 0);
+        for (int i = 0; i < lbx::kKickMems; ++i) km.addItem(201 + i, "M" + String(i + 1) + (proc.kmemSet[i] ? "" : "  (EMPTY)"), proc.kmemSet[i], cur == i + 1);
+        for (int i = 0; i < lbx::kKickMems; ++i) st.addItem(300 + i, "M" + String(i + 1) + (proc.kmemSet[i] ? "  (REPLACE)" : ""));
+        m.addSeparator();
+        m.addSubMenu("THIS PATTERN'S KICK", km);
+        m.addSubMenu("STORE THE KNOBS IN", st);
+    }
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(&grid), [this, l](int r) {
         auto& P = proc.model[grid.editing];
         int len2 = P.len[l];
+        if (r >= 300 && r < 300 + lbx::kKickMems) { proc.storeKickMem(r - 300); say("THE KICK KNOBS STORED IN M" + String(r - 299)); grid.repaint(); return; }
+        if (r >= 200 && r <= 200 + lbx::kKickMems) {
+            P.kick = (uint8_t)(r - 200);
+            proc.commit(grid.editing);
+            say(String("PATTERN ") + String(grid.editing + 1) + ": " + (P.kick ? "KICK M" + String(P.kick) : String("THE KICK KNOBS")));
+            grid.repaint();
+            return;
+        }
         if (r == 1) chooseFile([this, l](const File& f) {
             String err = proc.importSample(l - lbx::L_KICK, f);
             say(err.isEmpty() ? String(LANE[l]) + ": " + f.getFileName() : err);

@@ -25,6 +25,7 @@ one day (the repository is LOAF LORD'S DEN).
 
 - **The black keys**: twelve, each a function of the FM-1's (rolls, REV HLF FRZ GAT VNL DUB RND KBR BMX, KIL X2 X4
   TRI, CHS) and the ARP's (RISE DIVE RADIO JET PAN BOOM), held or latched, MIDI 16-27.
+- **Kick memories**: M1-M8, each pattern its kick.
 - **The drums' lab**: SNAP, DROP / METAL / SPREAD, CLAP / NOISE / BODY layers, GATE, presets for each drum.
 - **FX**: four slots (REVERB DELAY FILTER PHASER CHORUS COMP), each on the BREAK, DRUMS, KICK or MIX, drawn.
 - **SCULPT**: SCREAM, WRECK (OCT RING SUB DIODE TAPE BIAS), MB DRIVE, each under -70 dB of aliasing.

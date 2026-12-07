@@ -75,6 +75,14 @@ state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audi
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
 
+Kick memories (7 Dec 2026, the FM-1's KICK 1-20 for a DAW's tracks): Engine.h `SpscQueue` (PatternQueue and KickQueue
+are it), `kickMems` M1-M8 handed over whole, Pattern.kick (0 the knobs, 1..8 a memory), `chooseKick` each block and as
+a pattern comes in (onStep's switch, start): `knobKick` from setKick or `kmem[]`; `kickPlaying` for the window. The
+processor's `kmem` / `kmemSet`, `storeKickMem` / `recallKickMem`, `applyKick` (the presets go through it); the state:
+KICKMEMS (each KickParams as bytes: KickParams only grows at its end, an older one reads into the front), PATTERNS'
+"kicks". The window: the KICK editor's M1-M8 (MemChip: click recall, right click store, lit the one playing, a dot
+filled), the KICK lane's menu (THIS PATTERN'S KICK, STORE THE KNOBS IN), its label's M badge.
+
 The drums' lab (7 Dec 2026, the FM-1's SNARE / HAT / CLAP LABS and drum presets, rethought): Drums.h DrumParams snap
 shape layer gate (0, 0.5, 0, 0: the drum as it was, each new term only when set; `shape == 0.5f` keeps the old maths):
 SNAP a 2.5 kHz noise crack, SHAPE the snare's DROP / the hat's METAL (the six oscillators spread) / the clap's SPREAD

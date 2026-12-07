@@ -139,8 +139,10 @@ int main(int argc, char** argv) {
     setParam(*p, "c_evolve", 2.0f);
     head.bpm = 172;
     p->selectBreak(0);
+    p->storeKickMem(0); p->storeKickMem(2);
+    p->model[7].kick = 3; p->commit(7);
     p->engine.nextPattern.store(7);
-    play(*p, head, 2.0);
+    play(*p, head, 6.0);   // (the pattern before, 4 bars, plays out first)
     ed->content().editPattern(7);
     for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx"}) {
         ed->content().openPanel(id);

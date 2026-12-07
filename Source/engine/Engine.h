@@ -52,20 +52,23 @@ struct Pattern {
     char name[16] = {};
     uint8_t len[L_N];
     uint8_t pick = PK_FOLLOW;
+    uint8_t kick = 0;   // 0 the KICK knobs, 1..8 the kick memory M1-M8
     Step s[L_N][kMaxSteps];
     Pattern() { clear(); }
     void clear() {
         for (int l = 0; l < L_N; ++l) { len[l] = 32; for (Step& x : s[l]) x = Step(); }
         pick = PK_FOLLOW;
+        kick = 0;
     }
     int master() const { int m = 1; for (int l = 0; l < L_N; ++l) m = std::max(m, (int)len[l]); return m; }
     const Step& at(int l, long ps) const { return s[l][(size_t)(ps % len[l])]; }
 };
 
 // whole patterns from the UI to the audio thread: one writer, one reader, no lock
-class PatternQueue {
+template <class T, int N>
+class SpscQueue {
 public:
-    bool push(int idx, const Pattern& p) {
+    bool push(int idx, const T& p) {
         int h = head.load(std::memory_order_relaxed), n = (h + 1) % N;
         if (n == tail.load(std::memory_order_acquire)) return false;
         q[h].idx = idx; q[h].p = p;
@@ -81,11 +84,14 @@ public:
         }
     }
 private:
-    static constexpr int N = 40;
-    struct E { int idx = 0; Pattern p; };
+    struct E { int idx = 0; T p; };
     E q[N];
     std::atomic<int> head{0}, tail{0};
 };
+using PatternQueue = SpscQueue<Pattern, 40>;
+// the kick memories: M1-M8, each a whole kick, handed over the same way (a pattern may play one instead of the knobs)
+constexpr int kKickMems = 8;
+using KickQueue = SpscQueue<KickParams, 24>;
 
 struct Transport {
     bool hostPlaying = false;   // the host says it plays and gives a position
@@ -191,7 +197,9 @@ public:
         running = false;
         nEv = 0;
     }
-    void setKick(const KickParams& p) { kick.setParams(p); }
+    void setKick(const KickParams& p) { knobKick = p; }   // the knobs' kick (a pattern may play a memory instead)
+    KickQueue kickMems;   // M1-M8 from the UI (idx 0..7)
+    std::atomic<int> kickPlaying{0};   // 0 the knobs, 1..8 a memory (the window)
     void setDrum(int d, const DrumParams& p) { drum[d].setParams(p); }
     void setMix(const MixParams& m) { mix = m; }
     const Pattern& pattern(int i) const { return pats[i]; }   // (the audio thread's copy: tests)
@@ -211,6 +219,8 @@ public:
     void process(float* l, float* r, int n, const Transport& tr, float* const* stems = nullptr) {
         if (n > (int)bufK.size()) n = (int)bufK.size();
         queue.drain([this](int i, const Pattern& p) { if (i >= 0 && i < kPatterns) pats[i] = p; });
+        kickMems.drain([this](int i, const KickParams& k) { if (i >= 0 && i < kKickMems) { kmem[i] = k; kmemSet[i] = true; } });
+        chooseKick();
         if (const Break* b = wantBreak.load(); b != brk.get()) brk.setBreak(b);
         if (kick.sample() != wantSample[0].load()) kick.setSample(wantSample[0].load());
         for (int d = 0; d < 3; ++d) if (drum[d].sample() != wantSample[d + 1].load()) drum[d].setSample(wantSample[d + 1].load());
@@ -367,7 +377,7 @@ private:
         running = true;
         nEv = 0;
         int np = nextPattern.exchange(-1);
-        if (np >= 0) patternNow.store(np);
+        if (np >= 0) { patternNow.store(np); chooseKick(); }
         // the pattern lines up with the host's bars: its start the last multiple of its length
         long k = (long)std::floor(p0);
         long M = pats[patternNow.load()].master();
@@ -408,7 +418,7 @@ private:
         int M = pats[patternNow.load()].master();
         if (ps >= M || ps < 0) {   // the pattern's end: the one asked comes in, else it goes round
             int np = nextPattern.exchange(-1);
-            if (np >= 0 && np != patternNow.load()) { patternNow.store(np); for (int& c : cyc) c = 0; }
+            if (np >= 0 && np != patternNow.load()) { patternNow.store(np); for (int& c : cyc) c = 0; chooseKick(); }
             k0 = k;
             ps = 0;
         }
@@ -543,6 +553,13 @@ private:
     }
     // the black keys: what is on now, and what each press or release starts
     bool breakHeld() const { return halfNow || vnlNow || frzNow; }
+    // the kick: the knobs', or the memory the pattern playing asks for (each block, and as a new pattern comes in)
+    void chooseKick() {
+        int km = pats[patternNow.load()].kick;
+        bool mem = km >= 1 && km <= kKickMems && kmemSet[km - 1];
+        kick.setParams(mem ? kmem[km - 1] : knobKick);
+        kickPlaying.store(mem ? km : 0);
+    }
     // CHAOS heard now: with its AMOUNT, ALWAYS (CHS mutes it) or ON THE KEY (CHS plays it); AMOUNT 0: CHS plays it at 40 %
     bool chaosNow(ChaosParams& cp) const {
         cp = mix.chaos;
@@ -609,6 +626,8 @@ private:
     double frzAt = -1, frzPos = 0, triAt = -1;
     float gateG = 1, gateK = 0.01f;
     DubDelay dub;
+    KickParams knobKick, kmem[kKickMems];
+    bool kmemSet[kKickMems] = {};
     ArpBank arp;
     uint32_t arpOn = 0;
     bool xbOn = false;

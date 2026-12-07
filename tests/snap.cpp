@@ -110,6 +110,15 @@ int main(int argc, char** argv) {
         p->processBlock(b2, m2);
         CHECK(p->engine.liveMidi.load() == 0, "MIDI note offs didn't let the keys go");
     }
+    // a kick memory and a pattern playing it: kept
+    {
+        auto* tp = dynamic_cast<RangedAudioParameter*>(p->params.getParameter("k_tune"));
+        float was = tp->convertFrom0to1(tp->getValue());
+        tp->setValueNotifyingHost(tp->convertTo0to1(55.0f));
+        p->storeKickMem(4);
+        tp->setValueNotifyingHost(tp->convertTo0to1(was));
+        p->model[3].kick = 5; p->commit(3);
+    }
     MemoryBlock st;
     p->getStateInformation(st);
     std::printf("state: %d KB\n", (int)st.getSize() / 1024);
@@ -119,6 +128,8 @@ int main(int argc, char** argv) {
     q->setStateInformation(st.getData(), (int)st.getSize());
     CHECK(q->model[12].s[lbx::L_KICK][5].v == 1 && q->model[12].s[lbx::L_KICK][5].rat == 3, "the state lost a step");
     CHECK(q->model[12].len[lbx::L_HAT] == 7, "the state lost a lane's length");
+    CHECK(q->kmemSet[4] && std::abs(q->kmem[4].tune - 55.0f) < 0.01f && !q->kmemSet[0] && q->model[3].kick == 5, "the state lost the kick memory");
+    CHECK(q->recallKickMem(4) && std::abs(q->params.getRawParameterValue("k_tune")->load() - 55.0f) < 0.01f, "M5 didn't come back on the knobs");
     CHECK(q->padFn[2].load() == lbx::PF_BMX && q->padLatch[0] && !q->padLatch[1] && q->padLatch[10] && q->padFn[11].load() == lbx::PF_KBR,
           "the state lost the black keys");
     CHECK(q->breakCount() == 7, "the imported break wasn't kept (%d breaks)", q->breakCount());

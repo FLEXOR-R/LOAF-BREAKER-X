@@ -551,6 +551,41 @@ int main(int argc, char** argv) {
         rb.roles.fill(0);
     }
 
+    // kick memories: pattern 2 plays M3 (a kick at 200 Hz), pattern 1 the knobs' (60 Hz); asked in pattern 1's second
+    // bar, the first kick of pattern 2 is already M3's
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern a, b2;
+        for (int l = 0; l < L_N; ++l) { a.len[l] = 16; b2.len[l] = 16; }
+        lane(a, L_KICK, "x...x...x...x...");
+        lane(b2, L_KICK, "x...x...x...x...");
+        b2.kick = 3;
+        g->queue.push(0, a); g->queue.push(1, b2);
+        KickParams kk = dry; kk.decayMs = 60; kk.tune = 60; g->setKick(kk);
+        KickParams km = kk; km.tune = 200;
+        g->kickMems.push(2, km);
+        MixParams m = quiet; m.brk = 0; m.drums = 0; g->setMix(m);
+        Transport t = host; t.bpm = 120;
+        std::vector<float> L;
+        double p16 = fs * 60.0 / 120.0 / 4.0;
+        for (int blk = 0; blk < (int)(p16 * 32 / 256) + 2; ++blk) {
+            if (blk == (int)(p16 * 4 / 256)) g->nextPattern.store(1);
+            float l[256], r[256];
+            g->process(l, r, 256, t);
+            L.insert(L.end(), l, l + 256);
+            t.ppq += 256 * 120.0 / 60.0 / fs;
+        }
+        auto hzAt = [&](double step) {   // zero crossings over 15 ms from the hit (+ the latency)
+            size_t a0 = (size_t)(step * p16) + (size_t)g->latency() + 200, z = a0 + (size_t)(0.015 * fs);
+            int c = 0;
+            for (size_t i = a0 + 1; i < z; ++i) c += (L[i - 1] < 0) != (L[i] < 0);
+            return c / 2.0 / 0.015;
+        };
+        double h1 = hzAt(4), h2 = hzAt(16), h3 = hzAt(20);
+        std::printf("kick memories: pattern 1's kick %.0f Hz, pattern 2's first %.0f Hz and next %.0f Hz (M3 at 200)\n", h1, h2, h3);
+        CHECK(std::fabs(h1 - 60) < 15 && std::fabs(h2 - 200) < 30 && std::fabs(h3 - 200) < 30, "the pattern's kick memory");
+    }
+
     // the ARP's keys on noise at 120 BPM (a bar 2 s): RISE takes the lows away over the bar and gives them back a quarter
     // bar after; DIVE the highs; RADIO both ends; PAN one side then the other; BOOM the lows up; all let go: untouched
     {

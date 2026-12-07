@@ -23,6 +23,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **Kick memories**: M1-M8 in the KICK editor (a click puts a memory back on the knobs, a right click stores the knobs
+  in it); each pattern plays the knobs' kick or a memory (the KICK lane's right click: THIS PATTERN'S KICK), switched as
+  the pattern comes in: a track's patterns, each its own kick.
 - **The drums' lab** (a drum's name opens it): PRESET (909, DNB TIGHT, ROLLER, FAT, AMEN SNAP, CROSS, GABBER for the
   snare; 909, TIGHT, METAL, DNB, HISS for the hat; 909, TIGHT, BIG, CROSS for the clap), SNAP (a crack on the hit),
   the snare's DROP, the hat's METAL, the clap's SPREAD; a CLAP in the snare, NOISE on the hat, a BODY under the clap;

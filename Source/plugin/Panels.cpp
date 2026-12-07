@@ -1364,6 +1364,17 @@ public:
         sculpt.onClick = [this] { if (auto* m = findParentComponentOfClass<Main>()) m->openPanel("sculpt"); };
         sculpt.lit = [this] { auto* m = findParentComponentOfClass<Main>(); return m && m->panelOpen("sculpt"); };
         addAndMakeVisible(sculpt);
+        // the memories M1-M8: a click the kick back on the knobs, a right click the knobs stored there; lit the one playing
+        for (int i = 0; i < lbx::kKickMems; ++i) {
+            auto* c = new MemChip();
+            c->text = "M" + String(i + 1);
+            c->onClick = [this, i] { proc.recallKickMem(i); };
+            c->onStore = [this, i] { proc.storeKickMem(i); };
+            c->lit = [this, i] { return proc.engine.kickPlaying.load() == i + 1; };
+            c->filled = [this, i] { return proc.kmemSet[i]; };
+            mems.add(c);
+            addAndMakeVisible(c);
+        }
         setSize(1236, 736);
         startTimerHz(10);
     }
@@ -1372,7 +1383,8 @@ public:
         // left: the kick, then what shapes it in time, then its colour, then its way out
         cKick.setBounds(0, 0, LW, 236);
         preview.setBounds(10, 32, LW - 20, 196);
-        preset.setBounds(LW - 330, 3, 240, 26);
+        for (int i = 0; i < mems.size(); ++i) mems[i]->setBounds(100 + i * 28, 4, 26, 24);
+        preset.setBounds(LW - 268, 3, 180, 26);
         hear.setBounds(LW - 84, 3, 76, 26);
         cPitch.setBounds(0, 244, 3 * kw + 18, 108);
         cBody.setBounds(3 * kw + 26, 244, LW - 3 * kw - 26, 108);
@@ -1410,7 +1422,23 @@ public:
         g.drawText(s ? String(s->name) : String("NO SAMPLE: THE SYNTHESIS ALONE"), 377 + 116, 602, 604 - 377 - 124, 14, Justification::centredLeft, true);
     }
 private:
-    void timerCallback() override { for (auto* c : tails) c->repaint(); sculpt.repaint(); }
+    void timerCallback() override { for (auto* c : tails) c->repaint(); for (auto* c : mems) c->repaint(); sculpt.repaint(); }
+    // a memory: filled or empty, lit while a pattern plays it; a right click stores the knobs in it
+    struct MemChip : Chip {
+        std::function<void()> onStore;
+        std::function<bool()> filled;
+        void mouseUp(const MouseEvent& e) override {
+            if (!getLocalBounds().contains(e.getPosition())) return;
+            if (e.mods.isPopupMenu()) { if (onStore) onStore(); }
+            else if (onClick) onClick();
+        }
+        void paint(Graphics& g) override {
+            col = filled && filled() ? th::kick : th::dim;
+            Chip::paint(g);
+            if (filled && filled() && !(lit && lit())) { g.setColour(th::kick); g.fillEllipse((float)getWidth() - 7, 3, 4, 4); }
+        }
+    };
+    OwnedArray<MemChip> mems;
     Processor& proc;
     KickPreview preview;
     TimeCurve time;

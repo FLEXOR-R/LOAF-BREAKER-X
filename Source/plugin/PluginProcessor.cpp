@@ -486,7 +486,20 @@ void Processor::applyKickPreset(int i) {
     int nk;
     const lbx::KickPreset* K = lbx::kickPresets(nk);
     if (i < 0 || i >= nk) return;
-    const lbx::KickParams& k = K[i].p;
+    applyKick(K[i].p);
+}
+void Processor::storeKickMem(int i) {
+    if (i < 0 || i >= lbx::kKickMems) return;
+    kmem[i] = currentKick();
+    kmemSet[i] = true;
+    engine.kickMems.push(i, kmem[i]);
+}
+bool Processor::recallKickMem(int i) {
+    if (i < 0 || i >= lbx::kKickMems || !kmemSet[i]) return false;
+    applyKick(kmem[i]);
+    return true;
+}
+void Processor::applyKick(const lbx::KickParams& k) {
     auto set = [&](const char* id, float x) {
         if (auto* q = params.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1(x));
     };
@@ -626,6 +639,11 @@ void Processor::getStateInformation(MemoryBlock& dest) {
     ValueTree pats("PATTERNS");
     pats.setProperty("data", pm.getMemoryBlock().toBase64Encoding(), nullptr);
     pats.setProperty("now", engine.patternNow.load(), nullptr);
+    {   // each pattern's kick (0 the knobs, 1..8 a memory)
+        String ks;
+        for (int i = 0; i < lbx::kPatterns; ++i) ks << (int)model[i].kick << (i + 1 < lbx::kPatterns ? "," : "");
+        pats.setProperty("kicks", ks, nullptr);
+    }
     st.appendChild(pats, nullptr);
     ValueTree brks("BREAKS");
     for (auto* b : list) {
@@ -641,6 +659,18 @@ void Processor::getStateInformation(MemoryBlock& dest) {
     // which break is picked: by its name too (the user's come after the built-in ones, in the same order)
     if (auto* sel = breakAt(breakIndex())) brks.setProperty("selected", String(sel->name), nullptr);
     st.appendChild(brks, nullptr);
+    // the kick memories, each the KickParams as bytes (it only grows at its end: an older one reads into the front, the
+    // rest at their defaults)
+    ValueTree kms("KICKMEMS");
+    for (int i = 0; i < lbx::kKickMems; ++i) {
+        if (!kmemSet[i]) continue;
+        ValueTree t("K");
+        t.setProperty("i", i, nullptr);
+        t.setProperty("data", MemoryBlock(&kmem[i], sizeof kmem[i]).toBase64Encoding(), nullptr);
+        kms.appendChild(t, nullptr);
+    }
+    st.removeChild(st.getChildWithName("KICKMEMS"), nullptr);
+    st.appendChild(kms, nullptr);
     ValueTree pads("PADS");
     String pf, pl;
     for (int i = 0; i < kPads; ++i) { pf << (int)padFn[i].load() << (i + 1 < kPads ? "," : ""); pl << (padLatch[i] ? "1" : "0"); }
@@ -685,6 +715,20 @@ void Processor::setStateInformation(const void* data, int size) {
                     }
             }
     }
+    {
+        auto ks = StringArray::fromTokens(pats.getProperty("kicks").toString(), ",", "");
+        for (int i = 0; i < lbx::kPatterns; ++i) model[i].kick = (uint8_t)(i < ks.size() ? jlimit(0, lbx::kKickMems, ks[i].getIntValue()) : 0);
+    }
+    for (int i = 0; i < lbx::kKickMems; ++i) kmemSet[i] = false;
+    for (auto t : st.getChildWithName("KICKMEMS")) {
+        int i = (int)t.getProperty("i", -1);
+        MemoryBlock mb;
+        if (i < 0 || i >= lbx::kKickMems || !mb.fromBase64Encoding(t.getProperty("data").toString())) continue;
+        kmem[i] = lbx::KickParams();
+        std::memcpy(&kmem[i], mb.getData(), std::min(mb.getSize(), sizeof kmem[i]));
+        kmemSet[i] = true;
+        engine.kickMems.push(i, kmem[i]);
+    }
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
     engine.nextPattern.store(jlimit(0, lbx::kPatterns - 1, (int)pats.getProperty("now", 0)));
     // the breaks: the built-in ones, then the project's
@@ -724,7 +768,7 @@ void Processor::setStateInformation(const void* data, int size) {
         padUi = 0;
         engine.liveUi.store(0);
     }
-    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES", "PADS"}) st.removeChild(st.getChildWithName(name), nullptr);
+    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES", "PADS", "KICKMEMS"}) st.removeChild(st.getChildWithName(name), nullptr);
     params.replaceState(st);
 }
 
