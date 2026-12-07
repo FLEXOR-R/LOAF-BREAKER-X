@@ -183,6 +183,18 @@ as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOL
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 
+The FM-1 as a controller (7 Dec 2026, FLEXOR: "piloter ... avec ma FM1 ... play pause ... un petit contrôleur MIDI
+qui fonctionne avec la VST nativement"): the firmware's CONTROLLER (app.c's comment at `ctl_on`, main.c ctl_*): channel
+16, short messages. VST-X (NEEDS_MIDI_OUTPUT, producesMidi): parameter `fm1`; Processor::fm1Block each block: CC 127 1
+every second (the FM-1 enters, answers CC 127 1: `fm1Linked`, 3 s without a word: not there), CC 127 0 when turned off;
+the LEDs as notes 0-14 / 16-42, velocity 1 glow 2 mid 3 lit, sent on change only (`ledB` / `ledK`, all again when it
+comes back). onMidi hands channel 16 to `fm1In` while on: buttons (plat.h's B_* order: PLAY internalPlay, OCT- / OCT+
+the pattern, SEL + a white key a pattern, REC the 12th black key, ENV buildAsk, SEQ shredAsk), keys by place F3..G5
+(`whiteOf`: slices through heldSlice; `blackOf`: the black keys with their LATCH, `ctlPad` with padMidi into liveMidi),
+encoders CC 16-22 and MASTER CC 25 / 24 counted (`fm1Enc`, `fm1Master`) and applied by `fm1Apply` (the timer: SELECT
+tempo, ALGO break, PRESETS kick preset, K1 b_filter, K2 duck, K3 k_drive, K4 k_disto, MASTER master). The header's FM-1
+button (FM-1 ... / FM-1 ON). lbx_snap plays a stand-in FM-1. A change to the firmware's protocol: here too.
+
 The DAW (7 Dec 2026, FLEXOR: "toutes les choses qu'on a rajoutées pour que la VST communique avec un DAW ... le mute
 MIDI ... exporter les patterns, lire le MIDI d'une certaine façon"; the FM-1's VST's of 3 Dec 2026): processBlock cut
 at each MIDI event (`onMidi` on its own sample); the host's tempo followed stopped (Transport.hostTempo); the parameter

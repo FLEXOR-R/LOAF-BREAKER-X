@@ -140,6 +140,8 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         pct((id + "_c").toRawUTF8(), ("FX " + n + " C").toRawUTF8(), 0.3f);
         pct((id + "_mix").toRawUTF8(), ("FX " + n + " Mix").toRawUTF8(), 0.35f);
     }
+    // the FM-1 as a controller (off to start)
+    v.push_back(std::make_unique<AudioParameterBool>(ParameterID{"fm1", 1}, "FM-1 Controller", false));
     // the black keys' settings
     // BUILD and DROP
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_bars", 1}, "Build Bars", StringArray{"1 BAR", "2 BARS", "4 BARS"}, 1));
@@ -206,6 +208,9 @@ Processor::Processor()
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
     undoReset();
     undoOn = true;
+    for (auto& e : fm1Enc) e.store(0);
+    for (auto& x : ledB) x = -1;
+    for (auto& x : ledK) x = -1;
     auto g = [&](const char* id) { return params.getRawParameterValue(id); };
     raw.k_tune = g("k_tune"); raw.k_drop = g("k_drop"); raw.k_dropms = g("k_dropms"); raw.k_decay = g("k_decay");
     raw.k_click = g("k_click"); raw.k_punch = g("k_punch"); raw.k_drive = g("k_drive"); raw.k_disto = g("k_disto");
@@ -216,7 +221,7 @@ Processor::Processor()
                     "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "k_grit", "k_gritms", "k_grithz", "k_syn", "k_synms", "k_syntone",
                     "k_synshape", "k_synoct", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode",
-                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len"})
+                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len", "fm1"})
         more[id] = g(id);
     for (int i = 1; i <= 4; ++i)
         for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
@@ -290,6 +295,26 @@ int Processor::redo() {
 void Processor::timerCallback() {
     for (int i = 0; i < lbx::kPatterns; ++i)
         if (pending & (1u << i)) commit(i);
+    fm1Apply();
+}
+void Processor::fm1Apply() {
+    // the FM-1's encoders and MASTER (the audio thread counts them, the parameters are told here): SELECT the tempo,
+    // ALGORITHM the break, PRESETS the kick's preset, K1 the break's filter, K2 the DUCK, K3 the DRIVE, K4 the DISTO
+    auto nudge = [this](const char* id, float by, float lo, float hi) {
+        if (auto* q = dynamic_cast<RangedAudioParameter*>(params.getParameter(id)))
+            q->setValueNotifyingHost(q->convertTo0to1(jlimit(lo, hi, params.getRawParameterValue(id)->load() + by)));
+    };
+    int d[7];
+    for (int k = 0; k < 7; ++k) d[k] = fm1Enc[k].exchange(0);
+    if (d[0]) nudge("tempo", (float)d[0], 60.0f, 300.0f);
+    if (d[1] && breakCount()) selectBreak(((breakIndex() + d[1]) % breakCount() + breakCount()) % breakCount());
+    if (d[2]) { int nk; lbx::kickPresets(nk); fm1Preset = ((fm1Preset + d[2]) % nk + nk) % nk; applyKickPreset(fm1Preset); }
+    if (d[3]) nudge("b_filter", 0.02f * (float)d[3], -1.0f, 1.0f);
+    if (d[4]) nudge("duck", 0.02f * (float)d[4], 0.0f, 1.0f);
+    if (d[5]) nudge("k_drive", 0.02f * (float)d[5], 0.0f, 1.0f);
+    if (d[6]) nudge("k_disto", 0.02f * (float)d[6], 0.0f, 1.0f);
+    int mv = fm1Master.exchange(-1);
+    if (mv >= 0) nudge("master", (float)mv / 1023.0f - params.getRawParameterValue("master")->load(), 0.0f, 1.0f);
 }
 
 void Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -429,6 +454,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
         i += m2;
     }
     midi.clear();
+    fm1Block(midi, n, fsr, engine.patStep.load() >= 0);
     lufsM.store(loud.momentary); lufsS.store(loud.shortTerm); lufsI.store(loud.integrated); lufsTP.store(loud.truePeakDb());
     if (loudReset.exchange(false)) loud.reset();
 }
@@ -436,6 +462,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
 // a MIDI message at its own sample: 0-15 the patterns; 36 kick, 38 / 40 snare, 42 / 44 hat, 46 open hat, 39 clap; 48 up
 // the slices (held while the note is, or in MIDI ONLY played as a sampler: on until the next)
 void Processor::onMidi(const MidiMessage& msg, const lbx::Transport& tr, int dawMode) {
+    if (msg.getChannel() == 16 && more.at("fm1")->load() > 0.5f) { fm1In(msg); return; }   // the FM-1's own
     int note = msg.getNoteNumber();
     if (msg.isNoteOn()) {
         dawLastPpq = tr.hostPlaying ? tr.ppq : 0.0;
@@ -453,6 +480,122 @@ void Processor::onMidi(const MidiMessage& msg, const lbx::Transport& tr, int daw
     } else if (msg.isNoteOff()) {
         if (note >= 16 && note < 16 + kPads) { padMidi &= ~(1u << (note - 16)); engine.liveMidi.store(padMask(padMidi)); }
         if (note >= 48 && dawMode != 2 && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
+    }
+}
+
+// ---- the FM-1 as a controller (the firmware's CONTROLLER protocol) ----
+
+int Processor::whiteOf(int pos) {
+    static const int W[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+    for (int i = 0; i < 16; ++i) if (W[i] == pos) return i;
+    return -1;
+}
+int Processor::blackOf(int pos) {
+    static const int B[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+    for (int i = 0; i < 11; ++i) if (B[i] == pos) return i;
+    return -1;
+}
+// its buttons (plat.h's order) as VST-X reads them: PLAY the transport (when the host isn't playing), OCT- / OCT+ the
+// pattern before / after, SEL held: the white keys pick a pattern; REC the twelfth black key; ENV a BUILD; SEQ a SHRED
+// fill. Its keys: the white ones the slices, the black ones the black keys 1-11 (their LATCH as set)
+enum { FB_FX, FB_SEL, FB_ENV, FB_LFO, FB_EDIT, FB_GLO, FB_HOME, FB_SAVE, FB_ARP, FB_SEQ, FB_PLAY, FB_REC, FB_OCTDN, FB_OCTUP, FB_N };
+void Processor::fm1In(const MidiMessage& msg) {
+    fm1Since = 0;
+    fm1Linked.store(true);
+    if (msg.isController()) {
+        int cc = msg.getControllerNumber(), v = msg.getControllerValue();
+        if (cc == 127) return;                                  // its answer: here
+        if (cc >= 16 && cc <= 22) { fm1Enc[cc - 16].fetch_add(v - 64); return; }
+        if (cc == 25) { fm1MasterLo = v & 7; return; }
+        if (cc == 24) { fm1Master.store((v << 3) | fm1MasterLo); return; }
+        return;
+    }
+    if (!msg.isNoteOnOrOff()) return;
+    bool down = msg.isNoteOn();
+    int note = msg.getNoteNumber();
+    auto padPress = [this](int j, bool d) {   // a black key: held, or (LATCH) a press on, a press off
+        if (j < 0 || j >= kPads) return;
+        if (padLatch[j]) { if (d) ctlPad ^= 1u << j; }
+        else ctlPad = d ? ctlPad | 1u << j : ctlPad & ~(1u << j);
+        engine.liveMidi.store(padMask(padMidi | ctlPad));
+    };
+    if (note < FB_N) {
+        uint32_t bit = 1u << note;
+        fm1Btn = down ? fm1Btn | bit : fm1Btn & ~bit;
+        if (!down) { if (note == FB_REC) padPress(11, false); return; }
+        switch (note) {
+        case FB_PLAY: engine.internalPlay.store(!engine.internalPlay.load()); break;
+        case FB_OCTDN: case FB_OCTUP: {
+            int cur = engine.nextPattern.load();
+            if (cur < 0) cur = engine.patternNow.load();
+            engine.nextPattern.store((cur + (note == FB_OCTUP ? 1 : lbx::kPatterns - 1)) % lbx::kPatterns);
+            break;
+        }
+        case FB_REC: padPress(11, true); break;
+        case FB_ENV: engine.buildAsk.store(true); break;
+        case FB_SEQ: engine.shredAsk.store(true); break;
+        default: break;
+        }
+        return;
+    }
+    int pos = note - 16;
+    if (pos < 0 || pos >= 27) return;
+    int w = whiteOf(pos), b = blackOf(pos);
+    if (w >= 0) {
+        if (fm1Btn & (1u << FB_SEL)) { if (down) engine.nextPattern.store(w); return; }   // SEL + a white key: a pattern
+        if (down) { engine.heldSlice.store(w); fm1HeldKey = w; }
+        else if (fm1HeldKey == w) { engine.heldSlice.store(-1); fm1HeldKey = -1; }
+    } else if (b >= 0) padPress(b, down);
+}
+void Processor::fm1Block(MidiBuffer& out, int n, double fs, bool playing) {
+    bool on = more.at("fm1")->load() > 0.5f;
+    if (!on) {
+        if (fm1WasOn) {   // turned off: the FM-1 is itself again; what it held is let go
+            out.addEvent(MidiMessage::controllerEvent(16, 127, 0), 0);
+            fm1WasOn = false;
+            fm1Linked.store(false);
+            if (ctlPad) { ctlPad = 0; engine.liveMidi.store(padMask(padMidi)); }
+            if (fm1HeldKey >= 0) { engine.heldSlice.store(-1); fm1HeldKey = -1; }
+        }
+        return;
+    }
+    if (!fm1WasOn) { fm1WasOn = true; fm1Keep = 1e9; for (auto& x : ledB) x = -1; for (auto& x : ledK) x = -1; }
+    fm1Keep += n; fm1Since += n;
+    if (fm1Since > 3.0 * fs && fm1Linked.load()) {   // no word for 3 s: not there (the LEDs sent again when it comes back)
+        fm1Linked.store(false);
+        for (auto& x : ledB) x = -1;
+        for (auto& x : ledK) x = -1;
+    }
+    if (fm1Keep >= fs) { out.addEvent(MidiMessage::controllerEvent(16, 127, 1), 0); fm1Keep = 0; }
+    if (!fm1Linked.load()) return;
+    // the LEDs: buttons with a job glow, lit while they act; the white keys glow, the slice sounding mid, the one held lit
+    // (SEL held: the pattern playing's); the black keys glow when they have a function, lit while it's on
+    auto led = [&out, n](int note, int lv, int8_t& last) {
+        if (last == lv) return;
+        last = (int8_t)lv;
+        if (lv <= 0) out.addEvent(MidiMessage::noteOff(16, note), n > 1 ? 1 : 0);
+        else out.addEvent(MidiMessage::noteOn(16, note, (uint8)lv), n > 1 ? 1 : 0);
+    };
+    int bl[15] = {};
+    for (int bb : {FB_SEL, FB_OCTDN, FB_OCTUP, FB_REC, FB_ENV, FB_SEQ, FB_PLAY}) bl[bb] = 1;
+    if (fm1Btn & (1u << FB_SEL)) bl[FB_SEL] = 3;
+    if (playing) { bl[FB_PLAY] = 3; bl[14] = 3; }
+    if (engine.buildNow.load() > 0) bl[FB_ENV] = 3;
+    if (engine.shredNow.load()) bl[FB_SEQ] = 3;
+    uint32_t live = engine.liveNow.load();
+    int f12 = padFn[11].load();   // REC: the twelfth black key
+    if (f12 != lbx::PF_NONE && ((live & lbx::pfBit(f12)) || ((ctlPad | padUi) >> 11 & 1u))) bl[FB_REC] = 3;
+    for (int i = 0; i < 15; ++i) led(i, bl[i], ledB[i]);
+    bool sel = (fm1Btn & (1u << FB_SEL)) != 0;
+    int sounding = engine.sliceNow.load(), held = engine.heldSlice.load(), patNow = engine.patternNow.load();
+    for (int pos = 0; pos < 27; ++pos) {
+        int w = whiteOf(pos), b = blackOf(pos), lv = 0;
+        if (w >= 0) lv = sel ? (w == patNow ? 3 : 1) : w == held ? 3 : (playing && sounding >= 0 && sounding % 16 == w) ? 2 : 1;
+        else if (b >= 0 && b < kPads) {
+            int f = padFn[b].load();
+            lv = f == lbx::PF_NONE ? 0 : (live & lbx::pfBit(f)) || ((ctlPad | padUi) >> b & 1u) ? 3 : 1;
+        }
+        led(16 + pos, lv, ledK[pos]);
     }
 }
 

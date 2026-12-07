@@ -206,6 +206,64 @@ int main(int argc, char** argv) {
         CHECK(big.getNumChannels() == 8 && own > 0.05f, "the break's own output is silent");
     }
 
+    // ---- the FM-1 as a controller: a stand-in FM-1 on channel 16 ----
+    {
+        std::unique_ptr<Processor> c(dynamic_cast<Processor*>(createPluginFilter()));
+        c->setPlayConfigDetails(0, 2, fs, blk);
+        c->prepareToPlay(fs, blk);
+        AudioBuffer<float> b(2, blk);
+        auto run = [&](std::initializer_list<MidiMessage> in) {   // one block: the FM-1's messages in, VST-X's out
+            MidiBuffer m;
+            for (auto& x : in) m.addEvent(x, 0);
+            c->processBlock(b, m);
+            std::vector<MidiMessage> out;
+            for (const auto ev : m) out.push_back(ev.getMessage());
+            return out;
+        };
+        auto has = [](const std::vector<MidiMessage>& v, std::function<bool(const MidiMessage&)> f) { for (auto& x : v) if (f(x)) return true; return false; };
+        auto off = run({MidiMessage::noteOn(16, 5, (uint8)100)});   // off: channel 16's note 5 is pattern 6, as any note
+        bool offPattern = c->engine.patternNow.load() == 5 || c->engine.nextPattern.load() == 5;   // (stopped: taken at once)
+        c->engine.nextPattern.store(-1);
+        c->params.getParameter("fm1")->setValueNotifyingHost(1.0f);
+        auto first = run({});
+        bool keep = has(first, [](const MidiMessage& x) { return x.getChannel() == 16 && x.isController() && x.getControllerNumber() == 127 && x.getControllerValue() == 1; });
+        bool quietBefore = !has(first, [](const MidiMessage& x) { return x.isNoteOn(); });   // no LEDs before it answers
+        auto lit = run({MidiMessage::controllerEvent(16, 127, 1)});   // the FM-1: here
+        bool glow = has(lit, [](const MidiMessage& x) { return x.isNoteOn() && x.getChannel() == 16 && x.getNoteNumber() == 10 && x.getVelocity() == 1; });
+        std::vector<MidiMessage> o = run({MidiMessage::noteOn(16, 10, (uint8)127)});   // PLAY (its LED lit from this block)
+        { auto v = run({MidiMessage::noteOff(16, 10)}); o.insert(o.end(), v.begin(), v.end()); }
+        bool playOn = c->engine.internalPlay.load();
+        for (int k = 0; k < 4; ++k) { auto v = run({}); o.insert(o.end(), v.begin(), v.end()); }
+        bool playLit = has(o, [](const MidiMessage& x) { return x.isNoteOn() && x.getNoteNumber() == 10 && x.getVelocity() == 3; });
+        run({MidiMessage::noteOn(16, 16 + 2, (uint8)127)});        // the 2nd white key (F3 G3: place 2)
+        int held = c->engine.heldSlice.load();
+        run({MidiMessage::noteOff(16, 16 + 2)});
+        int let = c->engine.heldSlice.load();
+        run({MidiMessage::noteOn(16, 16 + 1, (uint8)127)});        // the 1st black key: R8
+        bool r8 = (c->engine.liveMidi.load() & lbx::pfBit(lbx::PF_R8)) != 0;
+        run({MidiMessage::noteOff(16, 16 + 1)});
+        bool r8off = (c->engine.liveMidi.load() & lbx::pfBit(lbx::PF_R8)) == 0;
+        run({MidiMessage::noteOn(16, 1, (uint8)127), MidiMessage::noteOn(16, 16 + 4, (uint8)127)});   // SEL + the 3rd white key
+        int pat = c->engine.nextPattern.load();
+        run({MidiMessage::noteOff(16, 16 + 4), MidiMessage::noteOff(16, 1)});
+        run({MidiMessage::noteOn(16, 5, (uint8)127)});             // on: channel 16's note 5 is its HOME button, no pattern
+        bool noPattern = c->engine.nextPattern.load() == pat;
+        float f0 = c->params.getRawParameterValue("b_filter")->load();
+        run({MidiMessage::controllerEvent(16, 19, 64 + 5), MidiMessage::controllerEvent(16, 25, 3), MidiMessage::controllerEvent(16, 24, 64)});   // K1 +5, MASTER 515
+        c->fm1Apply();   // (the window's thread, its timer, applies them)
+        float f1 = c->params.getRawParameterValue("b_filter")->load(), mst = c->params.getRawParameterValue("master")->load();
+        c->params.getParameter("fm1")->setValueNotifyingHost(0.0f);
+        auto bye = run({});
+        bool byeSent = has(bye, [](const MidiMessage& x) { return x.isController() && x.getControllerNumber() == 127 && x.getControllerValue() == 0; });
+        std::printf("FM-1 controller: off its note 5 a pattern %s; on: keepalive %s, no LEDs before it answers %s, then they glow %s; PLAY %s and lit %s;"
+                    " a white key slice %d then %d; a black key R8 %s / %s; SEL + key pattern %d; its HOME no pattern %s; K1 %.2f -> %.2f; MASTER %.3f; off: CC 127 0 %s\n",
+                    offPattern ? "yes" : "NO", keep ? "sent" : "NOT SENT", quietBefore ? "yes" : "NO", glow ? "yes" : "NO", playOn ? "plays" : "DIDN'T",
+                    playLit ? "yes" : "NO", held, let, r8 ? "on" : "NOT ON", r8off ? "off" : "STILL ON", pat, noPattern ? "yes" : "NO", f0, f1, mst,
+                    byeSent ? "sent" : "NOT SENT");
+        CHECK(offPattern && keep && quietBefore && glow && playOn && playLit && held == 1 && let == -1 && r8 && r8off && pat == 2 && noPattern &&
+              std::abs(f1 - f0 - 0.1f) < 0.011f && std::abs(mst - 515.0f / 1023.0f) < 0.002f && byeSent, "the FM-1 as a controller");
+    }
+
     // ---- the DAW ----
     auto fresh = [&](int dawMode) {
         std::unique_ptr<Processor> m(dynamic_cast<Processor*>(createPluginFilter()));

@@ -59,6 +59,15 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   1, 2, 4, 8 loops, counted from the DAW's position: the same in every playback); TARGET (ALL, NO KICK, SNARES, HATS);
   WHERE (EVERYWHERE, EVEN BARS, LAST BEAT, LAST BAR, OFFBEATS); heard ALWAYS or ON THE CHS KEY. Its window draws each
   step as it will play; PRINT writes it into the pattern (to edit by hand), UNDO takes it back.
+- **The FM-1 as a controller** (the FM-1 button in the header): VST-X speaks the firmware's CONTROLLER mode (0.9.79),
+  channel 16 both ways. Route the FM-1's MIDI into VST-X and VST-X's MIDI out to the FM-1 (Ableton: a MIDI track from
+  the FM-1 into VST-X, another from VST-X to the FM-1; FL Studio: the plugin's MIDI output port; the Standalone: its
+  MIDI input and output). The FM-1 goes quiet and becomes VST-X's hands: PLAY plays / stops (when the DAW doesn't),
+  the white keys the slices, the black keys and REC the twelve black keys (their LATCH as set), SEL + a white key a
+  pattern, OCT- / OCT+ the pattern before / after, ENV a BUILD, SEQ a SHRED fill; SELECT the tempo, ALGORITHM the break,
+  PRESETS the kick's preset, K1 the break's filter, K2 the DUCK, K3 the DRIVE, K4 the DISTO, MASTER VST-X's master.
+  Its LEDs follow: PLAY, the slice sounding, the key held, the black keys on. Turned off (or VST-X closed): the FM-1
+  is itself again within 3 s. The button reads FM-1 ... until the machine answers, FM-1 ON once it does.
 - **Black keys**: twelve keys under the sequencer, each a LOAF BREAKER function picked by a right click: R8 R16
   R32 (rolls), REV, HLF (half speed, the break crawls on), FRZ (the place frozen), GAT, VNL (vinyl stop), DUB (a 3/16
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,

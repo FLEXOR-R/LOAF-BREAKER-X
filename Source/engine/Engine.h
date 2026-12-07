@@ -198,11 +198,13 @@ public:
     // each pattern's own break and SPLIT's B (nullptr: the BREAK selector's, none), from the processor each block
     std::atomic<const Break*> patA[kPatterns], patB[kPatterns];
     Engine() { for (int i = 0; i < kPatterns; ++i) { patA[i].store(nullptr); patB[i].store(nullptr); } }
-    std::atomic<long> chaosLoops{0};
-    std::atomic<bool> buildAsk{false};
-    std::atomic<bool> shredNow{false};    // a SHRED fill playing (the key's light)    // the window's BUILD (a key's press does the same): armed, or called off when armed
+    std::atomic<long> chaosLoops{0};      // the break lane's loops so far (CHAOS's EVOLVE; the window reads it)
+    std::atomic<bool> buildAsk{false};    // the window's BUILD (a key's press does the same): armed, or called off when armed
+    std::atomic<bool> shredNow{false};    // a SHRED fill playing (the key's light)
+    std::atomic<bool> shredAsk{false};    // a fill asked for (the FM-1's SEQ), as the SHR key's press
+    std::atomic<int> sliceNow{-1};        // the slice sounding (the FM-1's key lights)
     std::atomic<int> buildNow{0};         // 0 none, 1 armed, 2 building, 3 the gap
-    std::atomic<float> buildDone{0};      // how far through, 0..1 (the window)   // the break lane's loops so far (CHAOS's EVOLVE; the window reads it)
+    std::atomic<float> buildDone{0};      // how far through, 0..1 (the window)
     std::atomic<bool> chaosHeard{false};
     std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170}, limitGain{1};
     std::atomic<int> crossHits{0};   // kicks CROSS lowered (the window flashes)
@@ -376,6 +378,7 @@ public:
         peakL.store(std::max(pl, peakL.load() * 0.9f)); peakR.store(std::max(pr, peakR.load() * 0.9f));
         limitGain.store(gmin);
         brkPos.store(brk.position());
+        sliceNow.store(bp->sliceSounding());
     }
 
 private:
@@ -747,7 +750,7 @@ private:
             else if (bState == 1) bState = 0;
         }
         if (bState == 2 && mix.buildStyle != BS_ROLLS) arpOn |= 1u << AX_RISE;
-        if (on & pfBit(PF_SHR)) shredArm = true;   // SHRED: a fill at this bar's end (or the next, past its start)
+        if ((on & pfBit(PF_SHR)) || shredAsk.exchange(false)) shredArm = true;   // SHRED: a fill at this bar's end (or the next, past its start)
         arp.riseBars = bState == 2 ? std::max(0.25, (16.0 * mix.buildBars - buildGap16(mix.buildGap)) / 16.0) : 1.0;
         buildNow.store(bState);
         { ChaosParams cp; chaosHeard.store(chaosNow(cp)); }

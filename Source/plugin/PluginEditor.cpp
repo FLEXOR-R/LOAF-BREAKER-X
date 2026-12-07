@@ -841,6 +841,18 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("sculpt", "SCULPT", th::kick);
     chip("fx", "FX", th::fx);
     chip("build", "BUILD", th::kick);
+    {   // FM-1: the machine as VST-X's controller (its CONTROLLER mode); lit while it answers
+        auto* c = chips.add(new Chip());
+        c->text = "FM-1"; c->col = th::hat;
+        c->onClick = [this] {
+            auto* q = proc.params.getParameter("fm1");
+            bool on = q->getValue() < 0.5f;
+            q->setValueNotifyingHost(on ? 1.0f : 0.0f);
+            say(on ? "FM-1: ROUTE ITS MIDI TO VST-X AND VST-X'S MIDI OUT TO IT, CHANNEL 16" : "FM-1: ITSELF AGAIN");
+        };
+        c->lit = [this] { return proc.params.getRawParameterValue("fm1")->load() > 0.5f; };
+        addAndMakeVisible(c);
+    }
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -1170,6 +1182,7 @@ void Main::resized() {
     const int X = 16, R = Editor::W - 16;
     // the header
     presets.setBounds(636, 14, 96, 38);
+    chips[15]->setBounds(556, 18, 72, 30);   // FM-1
     play.setBounds(740, 14, 84, 38);
     tempo.setBounds(832, 12, 104, 42);
     dawSel.setBounds(944, 14, 160, 38);
@@ -1247,7 +1260,7 @@ void Main::paint(Graphics& g) {
     bool fresh = status.isNotEmpty() && Time::getMillisecondCounter() - statusT < 5000;
     g.setColour(fresh ? th::accent : th::dim);
     g.setFont(th::font(14, 1));
-    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 10, 266, 46,
+    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 10, 190, 46,
                Justification::centredLeft, true);
     // the tempo
     auto tr = tempo.getBounds().toFloat();
@@ -1445,6 +1458,11 @@ void Main::filesDropped(const StringArray& files, int x, int y) {
 }
 
 void Main::timerCallback() {
+    {   // FM-1: off, waiting for the machine (its MIDI not routed yet, or not plugged), or there
+        bool on = proc.params.getRawParameterValue("fm1")->load() > 0.5f, there = proc.fm1Linked.load();
+        chips[15]->text = !on ? "FM-1" : there ? "FM-1 ON" : "FM-1 ...";
+        chips[15]->col = there ? th::hat : th::dim;
+    }
     undoB.setEnabled(proc.canUndo());
     redoB.setEnabled(proc.canRedo());
     brk.repaint();

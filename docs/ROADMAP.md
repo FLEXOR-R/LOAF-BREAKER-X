@@ -23,6 +23,7 @@ one day (the repository is LOAF LORD'S DEN).
 - **The DAW, as the FM-1's VST**: MIDI on its own sample, the host's tempo stopped too, DAW MODE (CLIP GATE, MIDI
   ONLY), the pattern dragged out as a MIDI clip, presets as files, the loudness (LUFS, true peak).
 
+- **The FM-1 as a controller**: the firmware's CONTROLLER protocol, native (PLAY, keys, encoders, MASTER, LEDs).
 - **The black keys**: twelve, each a function of the FM-1's (rolls, REV HLF FRZ GAT VNL DUB RND KBR BMX, KIL X2 X4
   TRI, CHS) and the ARP's (RISE DIVE RADIO JET PAN BOOM), held or latched, MIDI 16-27; the rolls' START, KBR's
   CUT / FADE, KIL's LINK to an FX slot.

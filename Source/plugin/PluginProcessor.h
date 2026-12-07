@@ -28,7 +28,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "LOAF BREAKER X"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }   // (the FM-1 as a controller: its LEDs, its keepalive)
     double getTailLengthSeconds() const override { return 2.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -105,6 +105,25 @@ private:
     void onMidi(const juce::MidiMessage&, const lbx::Transport&, int dawMode);
     lbx::Loudness loud;
     uint32_t padUi = 0, padMidi = 0;
+public:
+    // THE FM-1 AS A CONTROLLER (the firmware's CONTROLLER, 0.9.79: channel 16 both ways). On (the parameter fm1): CC 127 1
+    // every second (the FM-1 goes quiet and sends its controls), CC 127 0 when turned off; in, its buttons (notes 0-13),
+    // keys (16-42, by position F3..G5), encoders (CC 16-22, 64 + detents), MASTER (CC 25 its low 3 bits, CC 24 the rest);
+    // out, its LEDs (notes: 0-13 the buttons, 14 PLAY's green, 16-42 the keys; velocity 1 the glow, 2 mid, 3 lit, off 0)
+    std::atomic<bool> fm1Linked{false};   // the FM-1 answered within 3 s
+    std::atomic<int> fm1Enc[7];           // detents waiting for the window's thread (SELECT ALGO PRESET K1-K4)
+    std::atomic<int> fm1Master{-1};       // MASTER 0..1023 waiting, or -1
+    void fm1Apply();                      // its encoders and MASTER into the parameters (the window's thread: the timer)
+    static int whiteOf(int pos);          // a key's place F3..G5 to its white key (0..15) or black key (0..10), else -1
+    static int blackOf(int pos);
+private:
+    void fm1In(const juce::MidiMessage&);
+    void fm1Block(juce::MidiBuffer& out, int n, double fs, bool playing);
+    bool fm1WasOn = false;
+    double fm1Keep = 1e9, fm1Since = 1e9;  // samples since the last keepalive sent, since the FM-1's last word
+    uint32_t fm1Btn = 0, ctlPad = 0;
+    int fm1MasterLo = 0, fm1HeldKey = -1, fm1Preset = 0;
+    int8_t ledB[15], ledK[27];             // the LEDs as last sent (-1: not yet)
     std::vector<std::pair<int, lbx::Pattern>> undoStack, redoStack;
     lbx::Pattern committed[lbx::kPatterns];
     bool undoOn = false;
