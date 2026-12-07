@@ -111,6 +111,8 @@ Processor::Processor()
     raw.b_index = g("b_index"); raw.b_level = g("b_level"); raw.b_pitch = g("b_pitch"); raw.b_filter = g("b_filter"); raw.b_keep = g("b_keep");
     raw.duck = g("duck"); raw.swing = g("swing"); raw.m_kick = g("m_kick"); raw.m_drums = g("m_drums");
     raw.master = g("master"); raw.tempo = g("tempo");
+    engine.prepare(44100.0f, 1024);
+    setLatencySamples(engine.latency());   // (a host may ask before prepareToPlay; it is told again there)
     startTimerHz(20);
 }
 
