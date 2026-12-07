@@ -17,7 +17,7 @@ version "le cœur jouable" (kick, break slices, drums, sequencer, a simple windo
 The aim (7 Dec 2026, FLEXOR: "l'élément principal ... pour poser des tracks sur Ableton ou sur FL Studio ... très
 complet par rapport à l'import de samples et un séquenceur ... qui regroupe les patterns de break et les patterns de
 base ... garder toutes les fonctions de LOAF BREAKER, mais en plus complet ... un autre nom à un moment donné"): the
-road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
+road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-BREAKER-X (public and renamed 7 Dec 2026, FLEXOR; LOAF-LORD-S-DEN before), its page on LOAF BREAKER's site vstx/ (the firmware's app/site/vstx.html), compared with the FM-1's VST on vst/.
 
 ## Layout
 
