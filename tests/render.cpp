@@ -974,6 +974,8 @@ int main(int argc, char** argv) {
             stage((std::string("WRECK ") + wreckName(w)).c_str(), [w](KickParams& q) { q.wreck = w; q.wrAmt = 1; q.wrTone = w == WR_RING ? 1.0f / 3.0f : 1.0f; q.wrMix = 1; },
                   w == WR_SUB ? 297.3f / 2 : 297.3f);
         stage("MB DRIVE", [](KickParams& q) { q.mbLow = 1; q.mbMid = 1; q.mbHigh = 1; q.mbSplit = 150; }, 297.3f);
+        stage("SYNTH SAW", [](KickParams& q) { q.synth = 1; q.synthTone = 1; q.synthShape = 0; q.synthMs = 3000; }, 297.3f);
+        stage("SYNTH SQUARE", [](KickParams& q) { q.synth = 1; q.synthTone = 1; q.synthShape = 1; q.synthMs = 3000; q.synthOct = 1; }, 297.3f);
         // all of them off (or WRECK's MIX at 0) is the kick as before, sample for sample; each on changes it
         auto kickOf = [&](std::function<void(KickParams&)> set) {
             Kick k; k.prepare(fs);
@@ -983,20 +985,21 @@ int main(int argc, char** argv) {
             return x;
         };
         auto ref = kickOf([](KickParams&) {});
-        auto off = kickOf([](KickParams& q) { q.wreck = WR_TAPE; q.wrMix = 0; q.scream = 0; q.mbLow = q.mbMid = q.mbHigh = 0; });
+        auto off = kickOf([](KickParams& q) { q.wreck = WR_TAPE; q.wrMix = 0; q.scream = 0; q.mbLow = q.mbMid = q.mbHigh = 0; q.grit = 0; q.synth = 0; q.synthOct = 1; });
         int moved = 0;
         for (auto set : std::vector<std::function<void(KickParams&)>>{[](KickParams& q) { q.scream = 0.5f; }, [](KickParams& q) { q.wreck = WR_OCT; },
                                                                         [](KickParams& q) { q.wreck = WR_RING; }, [](KickParams& q) { q.wreck = WR_SUB; },
                                                                         [](KickParams& q) { q.wreck = WR_DIODE; }, [](KickParams& q) { q.wreck = WR_TAPE; },
                                                                         [](KickParams& q) { q.wreck = WR_BIAS; }, [](KickParams& q) { q.mbLow = 0.5f; },
-                                                                        [](KickParams& q) { q.mbMid = 0.5f; }, [](KickParams& q) { q.mbHigh = 0.5f; }}) {
+                                                                        [](KickParams& q) { q.mbMid = 0.5f; }, [](KickParams& q) { q.mbHigh = 0.5f; },
+                                                                        [](KickParams& q) { q.grit = 0.5f; }, [](KickParams& q) { q.synth = 0.5f; }}) {
             auto x = kickOf(set);
             double d = 0, e = 0;
             for (size_t i = 0; i < x.size(); ++i) { d += (x[i] - ref[i]) * (x[i] - ref[i]); e += ref[i] * ref[i]; }
             moved += 10 * std::log10(d / e + 1e-30) > -30;
         }
-        std::printf("SCREAM, WRECK, MB DRIVE: off as before %s; %d of 10 settings change the kick\n", off == ref ? "sample for sample" : "NOT THE SAME", moved);
-        CHECK(off == ref && moved == 10, "SCREAM / WRECK / MB DRIVE off isn't the kick as before, or one does nothing");
+        std::printf("SCREAM, WRECK, MB DRIVE, GRIT, SYNTH: off as before %s; %d of 12 settings change the kick\n", off == ref ? "sample for sample" : "NOT THE SAME", moved);
+        CHECK(off == ref && moved == 12, "SCREAM / WRECK / MB DRIVE off isn't the kick as before, or one does nothing");
     }
 
     std::printf(fails ? "%d FAILED\n" : "all good\n", fails);

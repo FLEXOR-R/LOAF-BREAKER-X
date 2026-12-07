@@ -49,7 +49,8 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   TIME 1/16 to 3/4, FEEDBACK, TONE), FILTER (CUTOFF, RESO, MOVE over two bars), PHASER, CHORUS or COMP (THRESHOLD,
   RATIO, RELEASE, made up by half), on the BREAK, the DRUMS, the KICK (stereo then) or the whole MIX before the
   limiter; REVERB, DELAY, CHORUS as sends, the others MIX. Each slot drawn: the decay, the echoes, the curve.
-- **SCULPT** (the SCULPT button by EDIT KICK): SCREAM, a second, harder stage after the distortion; WRECK (OCT the
+- **SCULPT** (the SCULPT button by EDIT KICK): the layers GRIT (noise in the body: DECAY, TONE) and SYNTH (a saw or
+  square on the kick's own pitch, an octave under, on it or over), into the distortion with the body; SCREAM, a second, harder stage after the distortion; WRECK (OCT the
   octave up, RING at 1x-8x the kick's own pitch, SUB an octave down, DIODE, TAPE, BIAS; AMOUNT, TONE, MIX); MB DRIVE, the
   kick in three bands (LOW under SPLIT, MID to 5x it, HIGH), each driven. All anti-aliased like the distortion; the
   window draws the kick with and without them.

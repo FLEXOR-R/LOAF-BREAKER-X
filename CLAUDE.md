@@ -13,8 +13,8 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
 
 ## Layout
 
-- `Source/engine/` plain C++17, no JUCE, at the host's rate: Dsp.h (biquad, SVF, Down4: 4x to 1x, a 127-tap Kaiser
-  FIR), Kick.h (the voice at 4x; its shapes anti-aliased by their antiderivatives, `f` / `F`, ADAA1 in double, the
+- `Source/engine/` plain C++17, no JUCE, at the host's rate: Dsp.h (biquad, SVF, Down<R>: R x to 1x, a 32R - 1-tap
+  Kaiser FIR), Kick.h (the voice at 8x; its shapes anti-aliased by their antiderivatives, `f` / `F`, ADAA1 in double, the
   phase in double; CRUSH's steps rounded (u - sin 2 pi u / 2 pi) so its F is exact; a new shape needs both f and F;
   a sample layer before the PRE EQ), Drums.h (SNARE HAT CLAP; the hat's squares PolyBLEP; a sample instead,
   Sample.h's OneShot), Breaks.h (1-8 bars of even slices, `roles` the Slice Map K S H by `analyse`: each slice's
@@ -151,6 +151,12 @@ the limiter. Parameters fxN_type fxN_tgt fxN_a fxN_b fxN_c fxN_mix; the window `
 valueFn: the names and figures of the effect picked, `fxValueText`), its chip in MIX. lbx_render: the reverb's decay,
 the delay's taps, the filter's cut, the comp's gain, every effect at its maximum bounded, MIX 0 untouched, the routing.
 
+The kick's layers (7 Dec 2026, the FM-1's GRIT and SYNTH): KickParams grit gritMs gritHz (noise through a bandpass, its
+own Rng, a 0.5 ms rise), synth synthMs synthTone synthShape synthOct (PolyBLEP saw / square on the kick's own pitch f
+x 2^OCT, then a 24 dB lowpass at min(18 kHz, TONE): its endless harmonics would fold back in the distortion), both into
+the body's sum before the SUB SPLIT and the PRE EQ; the voice ends when the body and both layers are quiet (`layEnv`);
+off (0): the code before. In the SCULPT window's LAYERS row.
+
 SCULPT (7 Dec 2026, the FM-1's SCREAM, WRECK, MB DRIVE, rethought for no aliasing): Kick.h after the distortion and
 its TONE: `scream` (tanh up to 9x, ADAA, cross-faded in over its first third), `wreckRun` (WR_*: OCT y^2 then y^4, band
 limited by construction, a 30 Hz highpass for the offset; RING y x sin of the kick's own phase x 2^(3 TONE); SUB a sine
@@ -196,6 +202,7 @@ every knob here is a parameter.
   samples are handed over whole, never changed in place but a slice's role byte).
 - Every shape's aliasing measured by lbx_render stays under -70 dB; keep it so. The measure: a pitch that doesn't
   divide the oversampled rate (297.3 Hz: at 300 the folded harmonics land on harmonics and nothing shows, as the
-  first tests did), 100 Hz - 16 kHz (above, the decimation filter's band; below, the DC blocker). 8x was tried: no
-  better than 4x with ADAA, twice the CPU.
+  first tests did), 100 Hz - 16 kHz (above, the decimation filter's band; below, the DC blocker). 8x was tried at first: no better than 4x for a sine. Since 7 Dec 2026 the kick
+  runs at 8x (Kick::OS): SCREAM, SYNTH (a saw into the distortion), CLIP were -76, -66, -84 dB at 4x, all -79 to -91 at
+  8x; the engine with everything on ~15 % of a core.
 - CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION). Give FLEXOR the download link.

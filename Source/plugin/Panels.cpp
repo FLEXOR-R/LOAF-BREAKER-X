@@ -656,7 +656,7 @@ void SculptView::paint(Graphics& g) {
         rendered = sg;
         auto k = proc.currentKick();
         auto plain = k;
-        plain.scream = 0; plain.wreck = lbx::WR_OFF; plain.mbLow = plain.mbMid = plain.mbHigh = 0;
+        plain.scream = 0; plain.wreck = lbx::WR_OFF; plain.mbLow = plain.mbMid = plain.mbHigh = 0; plain.grit = plain.synth = 0;
         int W = jmax(1, (int)wa.getWidth());
         for (int pass = 0; pass < 2; ++pass) {
             lbx::Kick kick;
@@ -678,7 +678,7 @@ void SculptView::paint(Graphics& g) {
     }
     g.setFont(th::font(11, 1));
     g.setColour(th::dim);
-    g.drawText("THE FIRST 80 MS  -  GREY WITHOUT THEM", (int)wa.getX(), (int)r.getY() + 3, (int)wa.getWidth(), 14, Justification::centredLeft, false);
+    g.drawText("THE FIRST 80 MS  -  GREY: WITHOUT THIS WINDOW", (int)wa.getX(), (int)r.getY() + 3, (int)wa.getWidth(), 14, Justification::centredLeft, false);
     float cy = wa.getCentreY(), amp = wa.getHeight() * 0.48f;
     g.setColour(th::line);
     g.drawHorizontalLine((int)cy, wa.getX(), wa.getRight());
@@ -1620,13 +1620,20 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         return std::unique_ptr<Component>(b);
     }
     if (id == "sculpt") {
-        title = "SCULPT  -  SCREAM, WRECK, MB DRIVE";
+        title = "SCULPT  -  LAYERS, SCREAM, WRECK, MB DRIVE";
         auto* b = new Box();
         auto* view = b->add(new SculptView(p));
         auto scr = std::make_shared<std::vector<Knob*>>(), wr = std::make_shared<std::vector<Knob*>>(), mb = std::make_shared<std::vector<Knob*>>();
         knobRow(*b, p, {{"k_scream", "SCREAM", false}}, th::kick, *scr);
         knobRow(*b, p, {{"k_wramt", "AMOUNT", false}, {"k_wrtone", "TONE", false}, {"k_wrmix", "MIX", false}}, th::snare, *wr);
         knobRow(*b, p, {{"k_mbl", "LOW", false}, {"k_mbm", "MID", false}, {"k_mbh", "HIGH", false}, {"k_mbsplit", "SPLIT", false}}, th::hat, *mb);
+        auto gr = std::make_shared<std::vector<Knob*>>(), sy = std::make_shared<std::vector<Knob*>>();
+        knobRow(*b, p, {{"k_grit", "GRIT", false}, {"k_gritms", "DECAY", false}, {"k_grithz", "TONE", false}}, th::clap, *gr);
+        knobRow(*b, p, {{"k_syn", "SYNTH", false}, {"k_synms", "DECAY", false}, {"k_syntone", "TONE", false}, {"k_synshape", "SAW / SQ", false}}, th::clap, *sy);
+        auto* oct = b->add(new Selector());
+        oct->label = "OCT"; oct->labelW = 34;
+        oct->text = [&p] { static const char* N[3] = {"-1", "0", "+1"}; return String(N[jlimit(0, 2, (int)pnl::get(p, "k_synoct"))]); };
+        oct->step = [&p](int d, bool) { pnl::set(p, "k_synoct", (float)jlimit(0, 2, (int)pnl::get(p, "k_synoct") + d)); };
         auto types = std::make_shared<std::vector<Chip*>>();
         for (int i = 0; i < lbx::WR_N; ++i) {
             auto* c = b->add(new Chip());
@@ -1639,7 +1646,8 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         hint->setColour(Label::textColourId, th::dim);
         hint->setFont(th::font(12, 1));
         auto cards = std::make_shared<std::vector<Card*>>();
-        for (auto [t, c] : {std::pair{"SCREAM", th::kick}, std::pair{"WRECK", th::snare}, std::pair{"MB DRIVE", th::hat}}) {
+        for (auto [t, c] : {std::pair{"SCREAM", th::kick}, std::pair{"WRECK", th::snare}, std::pair{"MB DRIVE", th::hat},
+                            std::pair{"GRIT  -  NOISE IN THE BODY", th::clap}, std::pair{"SYNTH  -  A SAW ON ITS PITCH", th::clap}}) {
             auto* cd = new Card(t, c);
             b->owned.add(cd);
             b->addAndMakeVisible(cd);
@@ -1658,9 +1666,17 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
             }
         };
         auto hinter = std::make_shared<Hint>(p, hint);
-        b->layout = [view, scr, wr, mb, types, hint, cards, hinter](Box& bx) {
-            const int kw = 66, kh = 84, top = bx.getHeight() - kh - 58;
-            view->setBounds(0, 0, bx.getWidth(), top - 8);
+        b->layout = [view, scr, wr, mb, types, hint, cards, hinter, gr, sy, oct](Box& bx) {
+            const int kw = 66, kh = 84, top = bx.getHeight() - kh - 58, ltop = top - 8 - (kh + 44);
+            view->setBounds(0, 0, bx.getWidth(), ltop - 8);
+            {   // the layers' row
+                int gw = 3 * kw + 16;
+                (*cards)[3]->setBounds(0, ltop, gw, kh + 40);
+                place(*gr, 8, ltop + 34, kw, kh);
+                (*cards)[4]->setBounds(gw + 8, ltop, bx.getWidth() - gw - 8, kh + 40);
+                place(*sy, gw + 16, ltop + 34, kw, kh);
+                oct->setBounds(gw + 16 + 4 * kw + 8, ltop + 56, 120, 28);
+            }
             int x = 0;
             (*cards)[0]->setBounds(x, top, kw + 16, bx.getHeight() - top);
             place(*scr, x + 8, top + 44, kw, kh);
@@ -1675,7 +1691,7 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
             (*cards)[2]->setBounds(mx, top, bx.getWidth() - mx, bx.getHeight() - top);
             place(*mb, mx + 8, top + 44, kw, kh);
         };
-        b->setSize(900, 420);
+        b->setSize(900, 560);
         return std::unique_ptr<Component>(b);
     }
     if (id == "build") {

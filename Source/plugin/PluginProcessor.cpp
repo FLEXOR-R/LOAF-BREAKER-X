@@ -73,6 +73,15 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("k_body", "Kick Body", 1.0f);
     pct("k_smp", "Kick Sample", 1.0f);
     f("k_smptune", "Kick Sample Tune", -12.0f, 12.0f, 0.0f, 1.0f, "st");
+    // the layers GRIT and SYNTH (off to start)
+    pct("k_grit", "Kick Grit", 0.0f);
+    f("k_gritms", "Kick Grit Decay", 5.0f, 400.0f, 60.0f, 60.0f, "ms");
+    f("k_grithz", "Kick Grit Tone", 100.0f, 12000.0f, 1200.0f, 1200.0f, "Hz");
+    pct("k_syn", "Kick Synth", 0.0f);
+    f("k_synms", "Kick Synth Decay", 10.0f, 2000.0f, 250.0f, 250.0f, "ms");
+    pct("k_syntone", "Kick Synth Tone", 0.5f);
+    pct("k_synshape", "Kick Synth Shape", 0.0f);
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"k_synoct", 1}, "Kick Synth Octave", StringArray{"-1", "0", "+1"}, 1));
     // SCREAM, WRECK, MB DRIVE (all off to start: the kick as before)
     pct("k_scream", "Kick Scream", 0.0f);
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"k_wreck", 1}, "Kick Wreck", StringArray{"OFF", "OCT", "RING", "SUB", "DIODE", "TAPE", "BIAS"}, 0));
@@ -204,7 +213,8 @@ Processor::Processor()
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
     for (auto id : {"k_eqlhz", "k_eqlq", "k_eqmq", "k_eqhhz", "k_eqhq", "k_pl", "k_plhz", "k_pm", "k_pmhz", "k_pmq", "k_ph", "k_phhz",
                     "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "k_scream", "k_wreck", "k_wramt", "k_wrtone", "k_wrmix",
-                    "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
+                    "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "k_grit", "k_gritms", "k_grithz", "k_syn", "k_synms", "k_syntone",
+                    "k_synshape", "k_synoct", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode",
                     "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len"})
         more[id] = g(id);
@@ -308,6 +318,8 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     k.harm[0] = mv("k_h2"); k.harm[1] = mv("k_h3"); k.harm[2] = mv("k_h4"); k.harm[3] = mv("k_h5");
     k.scream = mv("k_scream"); k.wreck = (int)mv("k_wreck"); k.wrAmt = mv("k_wramt"); k.wrTone = mv("k_wrtone"); k.wrMix = mv("k_wrmix");
     k.mbLow = mv("k_mbl"); k.mbMid = mv("k_mbm"); k.mbHigh = mv("k_mbh"); k.mbSplit = mv("k_mbsplit");
+    k.grit = mv("k_grit"); k.gritMs = mv("k_gritms"); k.gritHz = mv("k_grithz");
+    k.synth = mv("k_syn"); k.synthMs = mv("k_synms"); k.synthTone = mv("k_syntone"); k.synthShape = mv("k_synshape"); k.synthOct = (int)mv("k_synoct") - 1;
     engine.setKick(k);
     for (int d = 0; d < 3; ++d) {
         lbx::DrumParams dp;
@@ -523,6 +535,8 @@ lbx::KickParams Processor::currentKick() const {
     k.harm[0] = v("k_h2"); k.harm[1] = v("k_h3"); k.harm[2] = v("k_h4"); k.harm[3] = v("k_h5");
     k.scream = v("k_scream"); k.wreck = (int)v("k_wreck"); k.wrAmt = v("k_wramt"); k.wrTone = v("k_wrtone"); k.wrMix = v("k_wrmix");
     k.mbLow = v("k_mbl"); k.mbMid = v("k_mbm"); k.mbHigh = v("k_mbh"); k.mbSplit = v("k_mbsplit");
+    k.grit = v("k_grit"); k.gritMs = v("k_gritms"); k.gritHz = v("k_grithz");
+    k.synth = v("k_syn"); k.synthMs = v("k_synms"); k.synthTone = v("k_syntone"); k.synthShape = v("k_synshape"); k.synthOct = (int)v("k_synoct") - 1;
     return k;
 }
 lbx::DrumParams Processor::currentDrum(int d) const {
@@ -579,6 +593,8 @@ void Processor::applyKick(const lbx::KickParams& k) {
     set("k_h2", k.harm[0]); set("k_h3", k.harm[1]); set("k_h4", k.harm[2]); set("k_h5", k.harm[3]);
     set("k_scream", k.scream); set("k_wreck", (float)k.wreck); set("k_wramt", k.wrAmt); set("k_wrtone", k.wrTone); set("k_wrmix", k.wrMix);
     set("k_mbl", k.mbLow); set("k_mbm", k.mbMid); set("k_mbh", k.mbHigh); set("k_mbsplit", k.mbSplit);
+    set("k_grit", k.grit); set("k_gritms", k.gritMs); set("k_grithz", k.gritHz);
+    set("k_syn", k.synth); set("k_synms", k.synthMs); set("k_syntone", k.synthTone); set("k_synshape", k.synthShape); set("k_synoct", (float)(k.synthOct + 1));
 }
 
 // ---- imports ----

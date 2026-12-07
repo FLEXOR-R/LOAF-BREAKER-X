@@ -131,6 +131,7 @@ int main(int argc, char** argv) {
     setParam(*p, "k_wrmix", 0.7f);
     setParam(*p, "k_mbm", 0.5f);
     setParam(*p, "k_mbh", 0.3f);
+    setParam(*p, "k_syn", 0.35f); setParam(*p, "k_synoct", 2.0f);
     setParam(*p, "fx1_type", 1.0f); setParam(*p, "fx1_tgt", 0.0f); setParam(*p, "fx1_a", 0.5f); setParam(*p, "fx1_mix", 0.25f);
     setParam(*p, "fx2_type", 2.0f); setParam(*p, "fx2_tgt", 1.0f); setParam(*p, "fx2_a", 0.33f); setParam(*p, "fx2_b", 0.6f);
     setParam(*p, "fx3_type", 3.0f); setParam(*p, "fx3_tgt", 0.0f); setParam(*p, "fx3_a", 0.7f); setParam(*p, "fx3_b", 0.4f); setParam(*p, "fx3_c", 0.3f); setParam(*p, "fx3_mix", 1.0f);

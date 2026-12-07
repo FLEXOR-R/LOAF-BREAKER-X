@@ -1,6 +1,6 @@
 // LOAF BREAKER X: the kick. A sine falling in pitch (the body and its sub), a click and a punch on top; the PRE EQ shapes
 // what goes into the distortion, DRIVE and DISTO bend it, the SUB SPLIT keeps the lows under X FREQ clean. The whole
-// voice runs at 4x the host's rate and comes down through a long FIR: the distortion's harmonics don't fold back.
+// voice runs at 8x the host's rate and comes down through a long FIR: the distortion's harmonics don't fold back.
 #pragma once
 #include "Sample.h"
 
@@ -64,11 +64,16 @@ struct KickParams {
     float wrAmt = 0.5f, wrTone = 0.5f, wrMix = 1.0f;   // how hard; its top (RING: the ratio, 1x-8x the pitch); dry / wet
     float mbLow = 0.0f, mbMid = 0.0f, mbHigh = 0.0f;   // MB DRIVE: each band driven, 0..1
     float mbSplit = 150.0f;  // Hz: LOW under it, MID to 5x it, HIGH above
+    // the layers (the FM-1's GRIT and SYNTH), into the PRE EQ and the distortion with the body: GRIT a band of noise, SYNTH
+    // a saw (or square: SHAPE) on the kick's own pitch, an octave under, on it or over (OCT -1..1), each its own decay
+    float grit = 0.0f, gritMs = 60.0f, gritHz = 1200.0f;
+    float synth = 0.0f, synthMs = 250.0f, synthTone = 0.5f, synthShape = 0.0f;
+    int synthOct = 0;
 };
 
 class Kick {
 public:
-    static constexpr int OS = 4;   // the voice's oversampling
+    static constexpr int OS = 8;   // the voice's oversampling
     bool adaa = true;   // (tests: the shapes without it)
     void prepare(float sampleRate) {
         fs = sampleRate;
@@ -98,6 +103,13 @@ public:
         toneLp.lowpass(hs, 1500.0f * std::exp2(p.tone * 4.0f), 0.707f);
         if (p.xfreq > 0) {
             xLo1.lowpass(hs, p.xfreq, 0.707f); xLo2.lowpass(hs, p.xfreq, 0.707f);
+        }
+        gritOn = p.grit > 1e-4f;
+        if (gritOn) gritBp.bandpass(hs, std::clamp(p.gritHz, 100.0f, 12000.0f), 1.0);
+        synOn = p.synth > 1e-4f;
+        if (synOn) {   // 300 Hz - 18 kHz, 24 dB an octave: what it has above the ear (a saw's endless harmonics) would fold back
+            double fc = std::min(18000.0, 300.0 * std::exp2(p.synthTone * 6.0));   // in the distortion
+            synLp.lowpass(hs, fc, 0.5412); synLp2.lowpass(hs, fc, 1.3066);
         }
         scrOn = p.scream > 1e-4f;
         wrOn = p.wreck > WR_OFF && p.wreck < WR_N && p.wrMix > 1e-4f;
@@ -153,6 +165,8 @@ public:
         carry = y4;
         carryK = 1.0f;
         ph = 0;
+        synPh = 0;
+        gritN.s = 0x2545f491u;
         subPh = 0;
         ringPh = 0;
         clickN.s = 0x9e3779b9u;
@@ -172,7 +186,7 @@ public:
     }
 
 private:
-    float tick() {   // one sample at 4x
+    float tick() {   // one sample at 8x
         float c = 0;
         if (carryK > 0) {
             c = carry * carryK;
@@ -203,14 +217,30 @@ private:
             click = p.click * (0.6 * n * std::exp(-ts / 0.0012) + std::sin(6.283185307179586 * p.clickHz * ts) * std::exp(-ts / 0.002));
         }
         double x = ((body + punch) * amp + click) * p.body;
-        if (sOn) {   // the sample at 4x (linear: what it adds above the host's Nyquist the FIR takes out)
+        double layEnv = 0;   // (the layers' own tails keep the voice on)
+        if (gritOn) {
+            double ge = std::exp(-ts / (std::max(5.0f, p.gritMs) * 0.001));
+            x += p.grit * 1.5 * gritBp.run((double)gritN.next()) * ge * std::min(1.0, ts / 0.0005);
+            layEnv = std::max(layEnv, ge * p.grit);
+        }
+        if (synOn) {   // band-limited (PolyBLEP) at 8x, then its own lowpass
+            double fq = f * std::exp2((double)std::clamp(p.synthOct, -1, 1)), dt = fq / (double)hs;
+            synPh += dt; if (synPh >= 1) synPh -= 1;
+            double saw = 2.0 * synPh - 1.0 - blep(synPh, dt);
+            double sq = (synPh < 0.5 ? 1.0 : -1.0) + blep(synPh, dt) - blep(std::fmod(synPh + 0.5, 1.0), dt);
+            double w = (1.0 - p.synthShape) * saw + p.synthShape * sq;
+            double se = std::exp(-ts / (std::max(10.0f, p.synthMs) * 0.001));
+            x += p.synth * 0.6 * synLp2.run(synLp.run(w)) * se * std::min(1.0, ts / 0.0006);
+            layEnv = std::max(layEnv, se * p.synth);
+        }
+        if (sOn) {   // the sample at 8x (linear: what it adds above the host's Nyquist the FIR takes out)
             float a, b;
             smp->at(spos, a, b);
             x += 0.5 * (double)(a + b) * p.smpLevel;
             spos += smp->rate / hs * semis(p.smpTune) * (float)pm;
             if (spos >= (float)smp->len() - 1) sOn = false;
         }
-        if (amp < 0.00002 && ts > 0.05 && !sOn) on = false;   // (-94 dB: past the distortion still inaudible)
+        if (amp < 0.00002 && layEnv < 0.00002 && ts > 0.05 && !sOn) on = false;   // (-94 dB: past the distortion still inaudible)
         // the SUB SPLIT: the lows under X FREQ go round the distortion
         double lows = 0;
         if (p.xfreq > 0) {
@@ -241,7 +271,7 @@ private:
     double wreckRun(double y, double amp) {
         double a = p.wrAmt, w = y;
         switch (p.wreck) {
-        case WR_OCT: {   // the octave up: y^2 (a square's band is twice the wave's, under 4x's Nyquist: nothing folds back),
+        case WR_OCT: {   // the octave up: y^2 (a square's band is twice the wave's, under 8x's Nyquist: nothing folds back),
             double y2 = y * y;   // y^4 with AMOUNT (the octave over it); the offset they carry taken off by a 30 Hz highpass
             w = wrLp.run(wrHp.run(1.5 * ((1.0 - a) * y2 + a * 2.0 * y2 * y2)));
             break;
@@ -284,9 +314,14 @@ private:
         return band(lo, p.mbLow, mbA[0]) + band(mid, p.mbMid, mbA[1]) + band(hi, p.mbHigh, mbA[2]);
     }
     // the shapes and their antiderivatives: the distortion is taken as (F(x) - F(x')) / (x - x') between two samples
-    // (first-order antiderivative anti-aliasing), on top of the 4x: what it adds past Nyquist falls far faster. In
+    // (first-order antiderivative anti-aliasing), on top of the 8x: what it adds past Nyquist falls far faster. In
     // double: the difference of two close values divided by a small step would turn float's rounding (and each
     // machine's own maths library) into noise.
+    static double blep(double t, double dt) {
+        if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
+        if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
+        return 0.0;
+    }
     static double logcosh(double y) { double a = std::fabs(y); return a + std::log1p(std::exp(-2.0 * a)) - 0.6931471805599453; }
     double f(double x) const {
         double d = p.disto;
@@ -347,7 +382,10 @@ private:
     bool sOn = false;
     BiquadD eqL, eqM, eqH, xLo1, xLo2;
     Biquad toneLp, pqL, pqM, pqH;
-    bool postOn = false, harmOn = false, shaped = false, scrOn = false, wrOn = false, mbOn = false;
+    bool postOn = false, harmOn = false, shaped = false, scrOn = false, wrOn = false, mbOn = false, gritOn = false, synOn = false;
+    double synPh = 0;
+    Rng gritN;
+    BiquadD gritBp, synLp, synLp2;
     double subPh = 0, ringPh = 0;
     Adaa1 scrA, wrA, mbA[3];
     BiquadD wrLp, wrHp, mbL1, mbL2, mbM1, mbM2;

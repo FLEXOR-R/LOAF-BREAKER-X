@@ -6,7 +6,7 @@ one day (the repository is LOAF LORD'S DEN).
 
 ## Done
 
-- **The playable core**: the kick at 4x with its distortions anti-aliased (ADAA, in double: -90 dB), the break in
+- **The playable core**: the kick at 8x with its distortions anti-aliased (ADAA, in double: -79 to -91 dB), the break in
   even slices, SNARE HAT CLAP, the live pads (rolls, kills, DJ filter, DUCK), host sync to the sample.
 - **One sequencer for the break and the drums**: BREAK (slices, HOLD, REST), B.KICK B.SNARE B.HAT (the Slice Map's
   roles, PICK FOLLOW FIRST CYCLE RANDOM: the FM-1's BRK SEQ), B.FX (REV TAPE OCT+ OCT- CUT RISE DIVE), KICK SNARE HAT
@@ -34,12 +34,13 @@ one day (the repository is LOAF LORD'S DEN).
 - **Kick memories**: M1-M8, each pattern its kick.
 - **The drums' lab**: SNAP, DROP / METAL / SPREAD, CLAP / NOISE / BODY layers, GATE, presets for each drum.
 - **FX**: four slots (REVERB DELAY FILTER PHASER CHORUS COMP), each on the BREAK, DRUMS, KICK or MIX, drawn.
-- **SCULPT**: SCREAM, WRECK (OCT RING SUB DIODE TAPE BIAS), MB DRIVE, each under -70 dB of aliasing.
+- **SCULPT**: the layers GRIT and SYNTH, SCREAM, WRECK (OCT RING SUB DIODE TAPE BIAS), MB DRIVE; the kick at 8x, each
+  stage -79 to -91 dB of aliasing.
 - **CHAOS**: the break varied by role, the same every loop (or EVOLVE), TARGET, WHERE; drawn step by step; PRINT into the pattern.
 
 ## Next (FLEXOR to order)
 
 1. **The live of LOAF BREAKER**: BUILD's own kick and break at the drop; more SHRED moves.
-2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), D+; the drums' presets chosen by ear.
+2. **The sounds by ear**: the drums' presets and the layers' settings chosen at FLEXOR's ear.
 3. **For the DAW**: more effects in the chain.
 4. **The look and the name**.
