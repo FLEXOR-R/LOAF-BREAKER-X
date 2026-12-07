@@ -65,6 +65,18 @@ public:
     float param(const char* id) const { return params.getRawParameterValue(id)->load(); }
     int breakCount() const { return (int)list.size(); }
     const lbx::Break* breakAt(int i) const { return i >= 0 && i < (int)list.size() ? list[(size_t)i] : nullptr; }
+    // a pattern's break: its own, else the BREAK selector's; the one the window shows: the edited pattern's
+    const lbx::Break* breakFor(int pattern) const {
+        int a = pattern >= 0 && pattern < lbx::kPatterns ? model[pattern].brkA : 0;
+        const lbx::Break* b = a ? breakAt(a - 1) : nullptr;
+        return b ? b : breakAt(breakIndex());
+    }
+    std::atomic<int> uiPattern{0};   // the pattern the window edits
+    const lbx::Break* breakShown() const { return breakFor(uiPattern.load()); }
+    int shownIndex() const {   // the shown break's place in the list
+        int p = uiPattern.load(), a = p >= 0 && p < lbx::kPatterns ? model[p].brkA : 0;
+        return a && breakAt(a - 1) ? a - 1 : breakIndex();
+    }
     int breakIndex() const;
     void selectBreak(int i);
     juce::String importBreak(const juce::File&);            // "" or what went wrong

@@ -344,10 +344,12 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     const lbx::Break* b = slots[(size_t)bi].load();
     if (!b) b = slots[0].load();
     engine.wantBreak.store(b);
-    {   // SPLIT: the pattern playing's B (its even bars), from the same audio-thread view of the list
-        int bb = engine.pattern(engine.patternNow.load()).brkB;
-        const lbx::Break* B = bb >= 1 && bb <= (int)slots.size() ? slots[(size_t)(bb - 1)].load() : nullptr;
-        engine.wantBreakB.store(B && B != b ? B : nullptr);
+    // each pattern's own break and SPLIT's B, from the same audio-thread view of the list
+    for (int i = 0; i < lbx::kPatterns; ++i) {
+        const lbx::Pattern& pt = engine.pattern(i);
+        auto at = [this](int k) { return k >= 1 && k <= (int)slots.size() ? slots[(size_t)(k - 1)].load() : nullptr; };
+        engine.patA[i].store(at(pt.brkA));
+        engine.patB[i].store(at(pt.brkB));
     }
 
     // the host's clock (its tempo followed playing or stopped)
@@ -461,7 +463,7 @@ void Processor::padSet(int i, bool on) {
 
 File Processor::exportMidi(int pat, int bars) {
     const auto& P = model[jlimit(0, lbx::kPatterns - 1, pat)];
-    auto notes = lbx::patternNotes(P, breakAt(breakIndex()), bars * 16);
+    auto notes = lbx::patternNotes(P, breakFor(jlimit(0, lbx::kPatterns - 1, pat)), bars * 16);
     const int tpq = 96, t16 = tpq / 4;
     MidiMessageSequence seq;
     double bpm = raw.tempo->load();
@@ -623,7 +625,7 @@ String Processor::importBreak(const File& f) {
 }
 
 void Processor::setBreakTiming(int bars, float bpm) {
-    int i = breakIndex();
+    int i = shownIndex();
     if (i < 0) return;
     auto b = std::make_unique<lbx::Break>(*list[(size_t)i]);
     bool barsChanged = bars != b->bars;
@@ -636,7 +638,7 @@ void Processor::setBreakTiming(int bars, float bpm) {
 }
 
 void Processor::toggleRole(int slice, uint8_t role) {
-    int i = breakIndex();
+    int i = shownIndex();
     if (i < 0 || slice < 0 || slice >= 128) return;
     list[(size_t)i]->roles[(size_t)slice] ^= role;   // (a byte: the audio thread reads it whole)
 }
@@ -709,6 +711,9 @@ void Processor::getStateInformation(MemoryBlock& dest) {
         StringArray bn;   // SPLIT's B by its name (a break taken out or added moves the numbers)
         for (int i = 0; i < lbx::kPatterns; ++i) { auto* bb = model[i].brkB ? breakAt(model[i].brkB - 1) : nullptr; bn.add(bb ? String(bb->name) : String()); }
         pats.setProperty("splitb", bn.joinIntoString("|"), nullptr);
+        StringArray an;   // each pattern's own break, by its name too
+        for (int i = 0; i < lbx::kPatterns; ++i) { auto* bb = model[i].brkA ? breakAt(model[i].brkA - 1) : nullptr; an.add(bb ? String(bb->name) : String()); }
+        pats.setProperty("owna", an.joinIntoString("|"), nullptr);
     }
     st.appendChild(pats, nullptr);
     ValueTree brks("BREAKS");
@@ -819,12 +824,16 @@ void Processor::setStateInformation(const void* data, int size) {
     publishBreaks();
     {   // SPLIT's B, by its name, now the breaks are there (a name not found: none)
         auto bn = StringArray::fromTokens(pats.getProperty("splitb").toString(), "|", "");
+        auto an = StringArray::fromTokens(pats.getProperty("owna").toString(), "|", "");
+        auto byName = [this](const StringArray& names, int i) {
+            if (i < names.size() && names[i].isNotEmpty())
+                for (int k = 0; k < breakCount(); ++k) if (String(breakAt(k)->name) == names[i]) return k + 1;
+            return 0;
+        };
         undoOn = false;
         for (int i = 0; i < lbx::kPatterns; ++i) {
-            int found = 0;
-            if (i < bn.size() && bn[i].isNotEmpty())
-                for (int k = 0; k < breakCount(); ++k) if (String(breakAt(k)->name) == bn[i]) { found = k + 1; break; }
-            if (model[i].brkB != found) { model[i].brkB = (uint8_t)found; commit(i); }
+            int fb = byName(bn, i), fa = byName(an, i);
+            if (model[i].brkB != fb || model[i].brkA != fa) { model[i].brkB = (uint8_t)fb; model[i].brkA = (uint8_t)fa; commit(i); }
         }
         undoReset();
         undoOn = true;

@@ -967,14 +967,14 @@ int64 ChaosView::signature() {
     int64 h = sig(proc, {"c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode", "b_index", "shr_move", "shr_every", "shr_len"});
     for (int l : {lbx::L_BREAK, lbx::L_BK, lbx::L_BS, lbx::L_BH})
         for (int k = 0; k < P.len[l]; ++k) h = (h ^ (P.s[l][k].v + 7 * P.s[l][k].flags + 31 * P.s[l][k].rat)) * 1099511628211LL;
-    return h + pi * 31 + P.len[lbx::L_BREAK] * 7 + P.pick + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
+    return h + pi * 31 + P.len[lbx::L_BREAK] * 7 + P.pick + (int64)(pointer_sized_int)proc.breakFor(pi) +
            proc.engine.patStep.load() * 1000003LL + proc.engine.chaosLoops.load() * 7919LL + (proc.engine.chaosHeard.load() ? 3 : 0);
 }
 void ChaosView::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
     g.setColour(th::bg);
     g.fillRoundedRectangle(r, 5);
-    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    const lbx::Break* b = proc.breakFor(proc.engine.patternNow.load());
     if (!b || !b->slices()) return;
     const auto& P = proc.model[proc.engine.patternNow.load()];
     int bl = jmax(1, (int)P.len[lbx::L_BREAK]);
@@ -1043,7 +1043,7 @@ void ChaosView::paint(Graphics& g) {
 }
 
 int chaosPrint(Processor& p, int pi) {
-    const lbx::Break* b = p.breakAt(p.breakIndex());
+    const lbx::Break* b = p.breakFor(pi);
     if (!b || !b->slices() || pi < 0 || pi >= lbx::kPatterns) return 0;
     lbx::Pattern& P = p.model[pi];
     lbx::ChaosParams c = chaosParams(p);
@@ -1073,14 +1073,14 @@ int chaosPrint(Processor& p, int pi) {
 // ---- BREAK MIX ----
 
 int64 BreakMixView::signature() {
-    return sig(proc, {"bm_kick", "bm_snare", "bm_hat", "bm_active", "b_index"}) + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
+    return sig(proc, {"bm_kick", "bm_snare", "bm_hat", "bm_active", "b_index"}) + (int64)(pointer_sized_int)proc.breakShown() +
            (proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL)) ? 7 : 0);
 }
 void BreakMixView::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
     g.setColour(th::bg);
     g.fillRoundedRectangle(r, 5);
-    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    const lbx::Break* b = proc.breakShown();
     if (!b || !b->len()) return;
     auto a = r.reduced(8, 22).withTrimmedBottom(0);
     int W = (int)a.getWidth();

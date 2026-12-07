@@ -104,6 +104,13 @@ The DUCK's SPARE (7 Dec 2026, the FM-1's D SPARE): MixParams.duckSpare (DS_OFF S
 slice sounding (bp's) 5 ms each way. Parameter duck_spare, the DUCK window's SPARE selector. lbx_render: a kick on every
 step, SNARE spared: the snares whole, the hats ducked.
 
+Each pattern its break (7 Dec 2026): Pattern.brkA (0 the selector's); Engine.h `patA[16]` / `patB[16]` (the processor,
+each block, from the audio thread's patterns through `slots`), `chooseBreak` each block and as a pattern comes in (its
+first step plays the new break); Breaks.h each Voice keeps the Break it began on (`b`, its speed `speedOf(b)`): another
+break fades the old voice over 3 ms instead of cutting it. The processor's `breakFor(pattern)`, `uiPattern` (the edited
+one), `breakShown`, `shownIndex` (BARS, BPM, the roles, the selector act on it); PATTERNS' "owna" by name. The window:
+the BREAK lane's THIS PATTERN'S BREAK, its OWN badge, the selector's "(Pn)".
+
 SPLIT (7 Dec 2026, the FM-1's A + B): Pattern.brkB (0 none, 1..128 a break's index + 1); Engine.h two players, `brk`
 (A) and `brkB`, `bp` the one the steps play (rolls, FREEZE, HALF, the events, CROSS, pickSlice all through it; both
 rendered, both given the speed, the role gains, the ramps: `rampBoth`, `stopBreak`); onStep switches to B on the

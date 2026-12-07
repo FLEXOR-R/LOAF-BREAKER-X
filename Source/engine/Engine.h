@@ -54,6 +54,7 @@ struct Pattern {
     uint8_t pick = PK_FOLLOW;
     uint8_t kick = 0;   // 0 the KICK knobs, 1..8 the kick memory M1-M8
     uint8_t brkB = 0;   // SPLIT: 0 none, 1..128 the break (its index + 1) whose even bars the break lane plays
+    uint8_t brkA = 0;   // 0 the BREAK selector's, 1..128 a break of the pattern's own
     Step s[L_N][kMaxSteps];
     Pattern() { clear(); }
     void clear() {
@@ -61,6 +62,7 @@ struct Pattern {
         pick = PK_FOLLOW;
         kick = 0;
         brkB = 0;
+        brkA = 0;
     }
     int master() const { int m = 1; for (int l = 0; l < L_N; ++l) m = std::max(m, (int)len[l]); return m; }
     const Step& at(int l, long ps) const { return s[l][(size_t)(ps % len[l])]; }
@@ -193,7 +195,9 @@ public:
     PatternQueue queue;
     // read by the UI thread
     std::atomic<int> patStep{-1}, patternNow{0};
-    std::atomic<const Break*> wantBreakB{nullptr};   // SPLIT's B for the pattern playing (nullptr: none)
+    // each pattern's own break and SPLIT's B (nullptr: the BREAK selector's, none), from the processor each block
+    std::atomic<const Break*> patA[kPatterns], patB[kPatterns];
+    Engine() { for (int i = 0; i < kPatterns; ++i) { patA[i].store(nullptr); patB[i].store(nullptr); } }
     std::atomic<long> chaosLoops{0};
     std::atomic<bool> buildAsk{false};
     std::atomic<bool> shredNow{false};    // a SHRED fill playing (the key's light)    // the window's BUILD (a key's press does the same): armed, or called off when armed
@@ -257,8 +261,7 @@ public:
         queue.drain([this](int i, const Pattern& p) { if (i >= 0 && i < kPatterns) pats[i] = p; });
         kickMems.drain([this](int i, const KickParams& k) { if (i >= 0 && i < kKickMems) { kmem[i] = k; kmemSet[i] = true; } });
         chooseKick();
-        if (const Break* b = wantBreak.load(); b != brk.get()) brk.setBreak(b);
-        if (const Break* b = wantBreakB.load(); b != brkB.get()) { brkB.setBreak(b); if (!b) bp = &brk; }
+        chooseBreak();
         if (kick.sample() != wantSample[0].load()) kick.setSample(wantSample[0].load());
         for (int d = 0; d < 3; ++d) if (drum[d].sample() != wantSample[d + 1].load()) drum[d].setSample(wantSample[d + 1].load());
         std::fill(bufK.begin(), bufK.begin() + n, 0.0f);
@@ -429,7 +432,7 @@ private:
         running = true;
         nEv = 0;
         int np = nextPattern.exchange(-1);
-        if (np >= 0) { patternNow.store(np); chooseKick(); }
+        if (np >= 0) { patternNow.store(np); chooseKick(); chooseBreak(); }
         bp = &brk;
         // the pattern lines up with the host's bars: its start the last multiple of its length
         long k = (long)std::floor(p0);
@@ -471,7 +474,7 @@ private:
         int M = pats[patternNow.load()].master();
         if (ps >= M || ps < 0) {   // the pattern's end: the one asked comes in, else it goes round
             int np = nextPattern.exchange(-1);
-            if (np >= 0 && np != patternNow.load()) { patternNow.store(np); for (int& c : cyc) c = 0; chooseKick(); }
+            if (np >= 0 && np != patternNow.load()) { patternNow.store(np); for (int& c : cyc) c = 0; chooseKick(); chooseBreak(); }
             k0 = k;
             ps = 0;
         }
@@ -684,6 +687,8 @@ private:
         patternNow.store(np);
         for (int& c : cyc) c = 0;
         chooseKick();
+        chooseBreak();
+        bp = &brk;
         k0 = k;
         buildDone.store(0);
         return true;
@@ -691,6 +696,16 @@ private:
     void stopBreak() { brk.stop(); brkB.stop(); }
     void rampBoth(float m, float samples) { brk.rampSpeed(m, samples); brkB.rampSpeed(m, samples); }
     // the kick: the knobs', or the memory the pattern playing asks for (each block, and as a new pattern comes in)
+    // the break: the pattern playing's own, else the selector's; SPLIT's B (each block, and as a pattern comes in)
+    void chooseBreak() {
+        int pn = patternNow.load();
+        const Break* a = patA[pn].load();
+        if (!a) a = wantBreak.load();
+        if (a != brk.get()) brk.setBreak(a);
+        const Break* b = patB[pn].load();
+        if (b == a) b = nullptr;
+        if (b != brkB.get()) { brkB.setBreak(b); if (!b) bp = &brk; }
+    }
     void chooseKick() {
         int km = pats[patternNow.load()].kick;
         bool mem = km >= 1 && km <= kKickMems && kmemSet[km - 1];

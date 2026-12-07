@@ -431,7 +431,7 @@ int main(int argc, char** argv) {
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
             lane(p, L_BREAK, brkLane);
             if (kickLane) lane(p, L_KICK, kickLane);
-            g->queue.push(0, p); g->wantBreak.store(&rb); g->wantBreakB.store(splitB);
+            g->queue.push(0, p); g->wantBreak.store(&rb); g->patB[0].store(splitB);
             KickParams k = dry; k.decayMs = 8; k.tune = 400; g->setKick(k);
             MixParams m = quiet; m.master = 0.5f; m.duck = 0; m.chaos = chp; m.chaosOnKey = chKey;
             if (mixSet) mixSet(m);
@@ -572,6 +572,28 @@ int main(int argc, char** argv) {
             splitB = nullptr;
             runLive(loop, 0, 0, 0, x);
             float n20 = where(x, 20.5);
+            // a pattern's own break: pattern 2 plays B (asked at step 4): at 31.5 still A's, at 32.5 B's own slice 0
+            {
+                auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+                Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
+                lane(p, L_BREAK, loop);
+                g->queue.push(0, p); g->queue.push(1, p);
+                g->wantBreak.store(&rb); g->patA[1].store(&rbB);
+                KickParams kq = dry; g->setKick(kq);
+                MixParams m = quiet; m.master = 0.5f; m.duck = 0; g->setMix(m);
+                Transport t = h120;
+                std::vector<float> o;
+                for (int blk = 0; blk < (int)(p16 * 40 / 256); ++blk) {
+                    if (blk == (int)(p16 * 4 / 256)) g->nextPattern.store(1);
+                    float l[256], r[256];
+                    g->process(l, r, 256, t);
+                    o.insert(o.end(), l, l + 256);
+                    t.ppq += 256 * 120.0 / 60.0 / fs;
+                }
+                float a31 = where(o, 31.5), b32 = where(o, 32.5), b35 = where(o, 35.5);
+                std::printf("a pattern's own break: at 31.5 %.2f (A), at 32.5 %.2f and 35.5 %.2f (B's own)\n", a31, b32, b35);
+                CHECK(std::fabs(a31 - 31.5f) < 0.3f && std::fabs(b32 + 0.5f) < 0.3f && std::fabs(b35 + 3.5f) < 0.3f, "a pattern's own break");
+            }
             std::printf("SPLIT: bar 1 A at 5.5 %.2f; bar 2 B at 20.5 %.2f, 31.5 %.2f; a HOLD over the switch %.2f; no B %.2f\n", a5, b20, b31, h16, n20);
             CHECK(std::fabs(a5 - 5.5f) < 0.3f && std::fabs(b20 + 20.5f) < 0.3f && std::fabs(b31 + 31.5f) < 0.3f && std::fabs(h16 + 16.5f) < 0.3f &&
                   std::fabs(n20 - 20.5f) < 0.3f, "SPLIT");

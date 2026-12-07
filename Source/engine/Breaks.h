@@ -119,7 +119,8 @@ struct PlayOpt {
 class BreakPlayer {
 public:
     void prepare(float sampleRate) { fs = sampleRate; v[0].on = v[1].on = false; }
-    void setBreak(const Break* b) { if (b != br) { br = b; v[0].on = v[1].on = false; } }
+    // another break: what sounds fades out over 3 ms reading its own (each voice keeps the break it began on)
+    void setBreak(const Break* b) { if (b != br) { br = b; stop(); } }
     const Break* get() const { return br; }
     // where in the break the voice playing is, 0..1 (the screen's playhead), or -1
     float position() const { const Voice& c = v[cur]; return br && c.on && br->len() ? (float)(c.pos / br->len()) : -1.0f; }
@@ -127,9 +128,10 @@ public:
     int sliceSounding() const { return v[cur].on && !v[cur].fading ? v[cur].slice : -1; }
     // the speed: the tempo over the break's (KEEP PITCH: none of it), times the file's rate over ours, times the pitch
     void setSpeed(float tempo, float pitchSemis, bool keepPitch = false) {
-        if (!br) return;
-        speed = (keepPitch ? 1.0 : (double)tempo / br->bpm) * br->rate / fs * std::exp2(pitchSemis / 12.0);
+        spTempo = tempo; spKeep = keepPitch; spPitch = std::exp2(pitchSemis / 12.0);
+        if (br) speed = speedOf(br);
     }
+    double speedOf(const Break* b) const { return (spKeep ? 1.0 : (double)spTempo / b->bpm) * b->rate / fs * spPitch; }
     // starts slice s from frac of its length (0 its start)
     void play(int s, float frac = 0.0f, const PlayOpt& o = PlayOpt()) {
         if (!br || br->len() == 0) return;
@@ -141,7 +143,7 @@ public:
         Voice& n = v[cur];
         float st = br->sliceStart(s), w = br->sliceStart(s + 1) - st;
         n = Voice();
-        n.on = true; n.slice = s; n.gain = o.gain;
+        n.on = true; n.slice = s; n.gain = o.gain; n.b = br;
         {   // BREAK MIX: the slice's role, a snare's first, then a kick's, then a hat's
             uint8_t r = br->roles[(size_t)s & 127];
             n.roles = r;
@@ -174,17 +176,19 @@ public:
     float roleGain(int r) const { return roleG[r]; }
     // adds into l, r
     void render(float* l, float* r, int n, float gain) {
-        if (!br || br->len() == 0) return;
         const SincBank& sb = SincBank::get();
-        double bl = (double)br->len();
-        int len = br->len();
+        double vsp[2] = {v[0].on ? speedOf(v[0].b) : 0.0, v[1].on ? speedOf(v[1].b) : 0.0};
         const float rk = 1.0f - std::exp(-1.0f / (0.025f * fs));
         for (int i = 0; i < n; ++i) {
             for (int r = 0; r < 3; ++r) roleG[r] += (roleT[r] - roleG[r]) * rk;
             if (std::fabs(mul - mulT) > 1e-7f) { mul += mulStep; if ((mulStep > 0 && mul > mulT) || (mulStep < 0 && mul < mulT)) mul = mulT; }
             float a = 0, b = 0;
-            for (Voice& x : v) {
+            for (int vi = 0; vi < 2; ++vi) {
+                Voice& x = v[vi];
                 if (!x.on) continue;
+                const Break* xb = x.b;
+                int len = xb->len();
+                double bl = (double)len;
                 float g = x.gain;
                 if (x.role) g *= roleG[x.role - 1];
                 if (x.fading) {
@@ -196,10 +200,10 @@ public:
                     g *= x.in;
                 }
                 if (x.gate > 0 && --x.gate == 0) { x.fade = 1.0f; x.fading = true; }
-                double step = speed * x.rate * mul;
+                double step = vsp[vi] * x.rate * mul;
                 int ti = sb.pick(step);
-                a += sb.read(br->l.data(), len, x.pos, ti) * g;
-                b += sb.read(br->r.data(), len, x.pos, ti) * g;
+                a += sb.read(xb->l.data(), len, x.pos, ti) * g;
+                b += sb.read(xb->r.data(), len, x.pos, ti) * g;
                 x.pos += step * x.dir;
                 x.rate = std::max(0.0f, x.rate + x.rateD) * x.rateM;
                 if (x.rampLeft > 0 && --x.rampLeft == 0) {
@@ -221,6 +225,7 @@ private:
         int slice = 0, gate = 0, rampLeft = 0;
         uint8_t role = 0;   // 1 kick, 2 snare, 3 hat: the BREAK MIX level it takes; 0 none
         uint8_t roles = 0;  // the slice's own (R_*: the DUCK's SPARE)
+        const Break* b = nullptr;   // the break it reads (another may come in while it fades)
     };
     static void applyFx(Voice& x, int fx, float stepLen) {
         float L = std::max(stepLen, 64.0f);
@@ -237,7 +242,9 @@ private:
     }
     const Break* br = nullptr;
     float fs = 44100, roleT[3] = {1, 1, 1}, roleG[3] = {1, 1, 1}, mul = 1, mulT = 1, mulStep = 0;
-    double speed = 1;
+    double speed = 1, spPitch = 1;
+    float spTempo = 170;
+    bool spKeep = false;
     Voice v[2];
     int cur = 0;
 };

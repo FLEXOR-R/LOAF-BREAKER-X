@@ -31,6 +31,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   bar), the DROP on the same pattern, the next or any, from its start. Its window draws the build and where it is.
 - **The DUCK's SPARE** (the DUCK window): the break's snares, hats or both left whole under the kick, the rest
   ducked.
+- **Each pattern its break** (the BREAK lane's right click: THIS PATTERN'S BREAK): a pattern plays the BREAK
+  selector's break or one of its own, switched on its first step; the window shows the edited pattern's break (its
+  slices, roles, BARS, BPM), the selector then changes that one, and the lane says OWN.
 - **SPLIT** (the BREAK lane's right click): a pattern's bars 2 and 4 from another break, at the tempo, with that
   break's own Slice Map (B.KICK B.SNARE B.HAT find its kicks, snares, hats); the lane shows A+B.
 - **UNDO / REDO** of the patterns: the arrows by the MIDI chip, Ctrl / Cmd + Z, Ctrl / Cmd + Shift + Z or Ctrl + Y;

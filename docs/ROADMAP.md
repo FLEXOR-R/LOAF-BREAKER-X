@@ -27,7 +27,7 @@ one day (the repository is LOAF LORD'S DEN).
   TRI, CHS) and the ARP's (RISE DIVE RADIO JET PAN BOOM), held or latched, MIDI 16-27; the rolls' START, KBR's
   CUT / FADE, KIL's LINK to an FX slot.
 - **UNDO / REDO** of the patterns.
-- **SPLIT**: a pattern's bars 2 and 4 from another break.
+- **Each pattern its break**, and **SPLIT**: a pattern's bars 2 and 4 from another break.
 - **SHRED**: fills at the bar's end (STUTTER DRILL REVERSE TAPE STOP OCT UP SNARE RUSH), every N bars or by a key.
 - **BUILD and DROP**: a key or a button, the rolls and RISE, the GAP, the DROP on any pattern.
 - **The DUCK's SPARE**: snares, hats or both left whole by the duck.

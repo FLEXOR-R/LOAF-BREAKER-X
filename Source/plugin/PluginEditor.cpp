@@ -204,7 +204,7 @@ void Selector::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
 // ---- the break, its slices and their roles ----
 
 void BreakView::build() {
-    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    const lbx::Break* b = proc.breakShown();
     if (b == shown && getWidth() == shownW) return;
     shown = b; shownW = getWidth();
     lo.assign((size_t)shownW, 0); hi.assign((size_t)shownW, 0);
@@ -300,7 +300,7 @@ public:
         : proc(p), P(pat), L(lane), S(step), onChange(std::move(changed)) {
         lbx::Step& s = st();
         title = String(LANE[L]) + "  STEP " + String(S + 1);
-        const lbx::Break* b = proc.breakAt(proc.breakIndex());
+        const lbx::Break* b = proc.breakFor(P);
         int ns = b ? b->slices() : 32;
         if (L == lbx::L_BREAK) {
             what.addItem("LOOP (its own slice)", 1);
@@ -428,7 +428,7 @@ void SeqGrid::paint(Graphics& g) {
     const lbx::Pattern& P = proc.model[editing];
     bool playingThis = proc.engine.patternNow.load() == editing;
     int ps = playingThis ? proc.engine.patStep.load() : -1;
-    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    const lbx::Break* b = proc.breakFor(editing);
     int ns = b ? b->slices() : 32;
     for (int l = 0; l < lbx::L_N; ++l) {
         auto lr = laneRect(l);
@@ -443,12 +443,12 @@ void SeqGrid::paint(Graphics& g) {
         g.setColour(lbx::breakLane(l) ? th::ink : lc);
         g.setFont(th::font(14, 2));
         g.drawText(LANE[l], lab.withTrimmedLeft(10), Justification::centredLeft, false);
-        if (l == lbx::L_BREAK && P.brkB) {   // SPLIT: A + B
+        if (l == lbx::L_BREAK && (P.brkB || P.brkA)) {   // SPLIT: A + B; the pattern's own break: OWN
             g.setColour(th::accent);
             g.fillRoundedRectangle(lab.withTrimmedLeft(52).withWidth(30).reduced(0, 5), 3);
             g.setColour(th::bg);
             g.setFont(th::font(11, 2));
-            g.drawText("A+B", lab.withTrimmedLeft(52).withWidth(30), Justification::centred, false);
+            g.drawText(P.brkB ? "A+B" : "OWN", lab.withTrimmedLeft(52).withWidth(30), Justification::centred, false);
         }
         if (l == lbx::L_KICK && P.kick) {   // the pattern plays a kick memory
             g.setColour(th::kick);
@@ -539,7 +539,7 @@ void SeqGrid::paint(Graphics& g) {
 
 void SeqGrid::breakStep(int step, int d) {
     // LOOP, the slices, HOLD, REST, round
-    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    const lbx::Break* b = proc.breakFor(editing);
     int ns = b ? b->slices() : 32, N = ns + 3;
     lbx::Step& s = pat().s[lbx::L_BREAK][step];
     int i = s.v == lbx::BK_LOOP ? 0 : s.v == lbx::BK_HOLD ? N - 2 : s.v == lbx::BK_REST ? N - 1 : 1 + (s.v - lbx::BK_SLICE0) % ns;
@@ -747,20 +747,29 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     addAndMakeVisible(brk);
     addAndMakeVisible(grid);
     grid.editing = proc.engine.patternNow.load();
+    proc.uiPattern.store(grid.editing);
     grid.laneMenu = [this](int l) { laneMenu(l); };
 
     // the break: which, its bars, its tempo, IMPORT
     brkSel.label = "BREAK";
-    brkSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->name) : String("NO BREAK"); };
+    // the edited pattern's break: its own when it has one (then the selector changes that), else the main one
+    brkSel.text = [this] {
+        auto* b = proc.breakShown();
+        bool own = proc.model[grid.editing].brkA != 0;
+        return b ? String(b->name) + (own ? "  (P" + String(grid.editing + 1) + ")" : String()) : String("NO BREAK");
+    };
     brkSel.step = [this](int d, bool) {
         int n = proc.breakCount();
-        if (n) proc.selectBreak(((proc.breakIndex() + d) % n + n) % n);
+        if (!n) return;
+        auto& P = proc.model[grid.editing];
+        if (P.brkA) { P.brkA = (uint8_t)(((P.brkA - 1 + d) % n + n) % n + 1); proc.commit(grid.editing); grid.repaint(); }
+        else proc.selectBreak(((proc.breakIndex() + d) % n + n) % n);
     };
     addAndMakeVisible(brkSel);
     barsSel.label = "BARS"; barsSel.labelW = 34;
-    barsSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->bars) : String(); };
+    barsSel.text = [this] { auto* b = proc.breakShown(); return b ? String(b->bars) : String(); };
     barsSel.step = [this](int d, bool) {
-        auto* b = proc.breakAt(proc.breakIndex());
+        auto* b = proc.breakShown();
         if (!b) return;
         static const int B[] = {1, 2, 4, 8};
         int i = 0;
@@ -770,9 +779,9 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     };
     addAndMakeVisible(barsSel);
     bpmSel.label = "BPM"; bpmSel.labelW = 30;
-    bpmSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->bpm, 1) : String(); };
+    bpmSel.text = [this] { auto* b = proc.breakShown(); return b ? String(b->bpm, 1) : String(); };
     bpmSel.step = [this](int d, bool shift) {
-        auto* b = proc.breakAt(proc.breakIndex());
+        auto* b = proc.breakShown();
         if (b) proc.setBreakTiming(b->bars, b->bpm + (float)d * (shift ? 0.1f : 1.0f));
     };
     addAndMakeVisible(bpmSel);
@@ -1087,7 +1096,13 @@ void Main::laneMenu(int l) {
     m.addItem(15, "CLEAR THE LANE");
     for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64}) len.addItem(100 + n, String(n) + " STEPS", true, proc.model[grid.editing].len[l] == n);
     m.addSubMenu("LENGTH", len);
-    if (l == lbx::L_BREAK) {   // SPLIT: the lane's even bars (2, 4) from another break
+    if (l == lbx::L_BREAK) {   // the pattern's own break; SPLIT: the lane's even bars (2, 4) from another break
+        PopupMenu ob;
+        int own = proc.model[grid.editing].brkA;
+        ob.addItem(500, "THE BREAK SELECTOR'S", true, own == 0);
+        for (int k = 0; k < proc.breakCount() && k < 128; ++k) ob.addItem(501 + k, String(proc.breakAt(k)->name), true, own == k + 1);
+        m.addSeparator();
+        m.addSubMenu("THIS PATTERN'S BREAK", ob);
         PopupMenu sb;
         int cur = proc.model[grid.editing].brkB;
         sb.addItem(400, "NONE: THIS BREAK ALL ALONG", true, cur == 0);
@@ -1109,6 +1124,13 @@ void Main::laneMenu(int l) {
         auto& P = proc.model[grid.editing];
         int len2 = P.len[l];
         if (r >= 300 && r < 300 + lbx::kKickMems) { proc.storeKickMem(r - 300); say("THE KICK KNOBS STORED IN M" + String(r - 299)); grid.repaint(); return; }
+        if (r >= 500 && r < 500 + 129) {
+            P.brkA = (uint8_t)(r - 500);
+            proc.commit(grid.editing);
+            say(P.brkA ? "PATTERN " + String(grid.editing + 1) + "'S BREAK: " + String(proc.breakAt(P.brkA - 1)->name) : String("THE BREAK SELECTOR'S"));
+            grid.repaint(); repaint();
+            return;
+        }
         if (r >= 400 && r < 400 + 129) {
             P.brkB = (uint8_t)(r - 400);
             proc.commit(grid.editing);
@@ -1275,7 +1297,7 @@ void Main::paint(Graphics& g) {
     g.drawText(lg < 0.97f ? String(Decibels::gainToDecibels(lg), 1) : String("LIM"), meter.getX() + 30, meter.getY() + 16, 42, 26,
                Justification::centredLeft, false);
     // the break's line
-    if (auto* b = proc.breakAt(proc.breakIndex())) {
+    if (auto* b = proc.breakShown()) {
         g.setColour(th::dim);
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
@@ -1375,6 +1397,7 @@ void Main::mouseDown(const MouseEvent& e) {
     for (int i = 0; i < lbx::kPatterns; ++i)
         if (tabs[i].contains(e.getPosition())) {
             grid.editing = i;
+            proc.uiPattern.store(i);
             proc.engine.nextPattern.store(i);
             patName.setText(proc.model[i].name, dontSendNotification);
             grid.repaint(); repaint();
@@ -1389,6 +1412,7 @@ void Main::mouseDown(const MouseEvent& e) {
 
 void Main::editPattern(int i) {
     grid.editing = i;
+    proc.uiPattern.store(i);
     patName.setText(proc.model[i].name, dontSendNotification);
     grid.repaint(); repaint();
 }
