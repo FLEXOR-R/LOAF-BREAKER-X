@@ -558,6 +558,18 @@ int main(int argc, char** argv) {
             CHECK(std::fabs(oc - 13.5f) < 0.3f, "SHRED OCT UP");
             CHECK(tp1 < 13.2f && tp2 < 15.0f && std::fabs(tpBack - 16.5f) < 0.3f, "SHRED TAPE STOP");
         }
+        // BREAK TIME: HALF a slice every other 16th at half speed, the lane in its own 16ths (step 4 slice 2); HALF FAST the
+        // lane at the tempo, one step in two (step 4 slice 4, ringing on through 5)
+        {
+            auto bt = [&](int mode, std::vector<float>& o) { mixSet = [mode](MixParams& m) { m.breakTime = mode; }; runLive(loop, 0, 0, 0, o); mixSet = nullptr; };
+            bt(1, x);
+            float h45 = where(x, 4.5), h65 = where(x, 6.5);
+            bt(2, x);
+            float f45 = where(x, 4.5), f55 = where(x, 5.5);
+            std::printf("BREAK TIME: HALF at 4.5 %.2f, 6.5 %.2f; HALF FAST at 4.5 %.2f, 5.5 %.2f\n", h45, h65, f45, f55);
+            CHECK(std::fabs(h45 - 2.25f) < 0.2f && std::fabs(h65 - 3.25f) < 0.2f && std::fabs(f45 - 4.25f) < 0.2f && std::fabs(f55 - 4.75f) < 0.2f,
+                  "BREAK TIME");
+        }
         // SPLIT: B a ramp going down (its value negative): bar 1 from A, bar 2 from B at B's own slices, a HOLD over the
         // switch B's slice; without B the bar A's
         {
@@ -765,6 +777,29 @@ int main(int argc, char** argv) {
         CHECK(e1 * e2 < 0, "PAN");
         CHECK(boom > 5, "BOOM");
         CHECK(jetMoves, "JET");
+    }
+
+    // DRUM FILTER: the hats on every step, the drums' lowpass far down takes them off (-20 dB or more), open as before
+    {
+        auto hats = [&](float df) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
+            lane(p, L_BREAK, "________________"); lane(p, L_HAT, "xxxxxxxxxxxxxxxx");
+            g->queue.push(0, p);
+            MixParams m = quiet; m.kick = 0; m.brk = 0; m.drumFilter = df; g->setMix(m);
+            Transport t = host;
+            double e = 0;
+            for (int b = 0; b < 400; ++b) {
+                float l[256], r[256];
+                g->process(l, r, 256, t);
+                if (b > 50) for (int i = 0; i < 256; ++i) e += (double)l[i] * l[i];
+                t.ppq += 256 * t.bpm / 60.0 / fs;
+            }
+            return 10 * std::log10(e + 1e-30);
+        };
+        double open = hats(0), low = hats(-0.9f);
+        std::printf("DRUM FILTER: the hats %.1f dB down with the lowpass far down\n", open - low);
+        CHECK(open - low > 20, "DRUM FILTER");
     }
 
     // the drum lab: each setting changes its drum; GATE silent past its time; at the defaults the drum as it was

@@ -785,6 +785,14 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
         if (b) proc.setBreakTiming(b->bars, b->bpm + (float)d * (shift ? 0.1f : 1.0f));
     };
     addAndMakeVisible(bpmSel);
+    timeSel.label = "TIME"; timeSel.labelW = 34;   // BREAK TIME: the break at half the tempo (HALF), or its lane at it (HALF FAST)
+    timeSel.text = [this] { static const char* N[3] = {"NORMAL", "HALF", "HALF FAST"}; return String(N[jlimit(0, 2, (int)proc.params.getRawParameterValue("b_time")->load())]); };
+    timeSel.step = [this](int d, bool) {
+        auto* q = dynamic_cast<RangedAudioParameter*>(proc.params.getParameter("b_time"));
+        int v = ((int)proc.params.getRawParameterValue("b_time")->load() + d + 3) % 3;
+        q->setValueNotifyingHost(q->convertTo0to1((float)v));
+    };
+    addAndMakeVisible(timeSel);
     import.onClick = [this] {
         chooseFile([this](const File& f) {
             String err = proc.importBreak(f);
@@ -861,7 +869,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
         for (int q = 0; q < 4; ++q)
             addAndMakeVisible(drumKnobs.add(new Knob(p, (String(dn[d]) + dk[q]).toRawUTF8(), dl[q], dc[d], q == 1)));
     const K mix[] = {{"b_level", "BREAK", false}, {"b_pitch", "PITCH", true}, {"duck", "DUCK", false}, {"swing", "SWING", false},
-                     {"m_kick", "KICK", false}, {"m_drums", "DRUMS", false}, {"master", "MASTER", false}};
+                     {"m_kick", "KICK", false}, {"m_drums", "DRUMS", false}, {"master", "MASTER", false}, {"d_filter", "DRUM FLT", true}};
     for (auto& k : mix) addAndMakeVisible(mixKnobs.add(new Knob(p, k.id, k.name, th::accent, k.bip)));
 
     // the black keys: each a function (right click), held or latched; MIDI notes 16-27 play them too
@@ -1189,14 +1197,16 @@ void Main::resized() {
     loudBox = {1110, 10, 92, 46};
     meter = {R - 56, 12, 56, 42};
     // the break
-    brkSel.setBounds(X, 68, 330, 30);
-    barsSel.setBounds(X + 338, 68, 110, 30);
-    bpmSel.setBounds(X + 456, 68, 150, 30);
-    import.setBounds(X + 614, 68, 90, 30);
-    keep.setBounds(X + 712, 68, 110, 30);
-    chips[10]->setBounds(X + 830, 69, 100, 28);   // BREAK MIX
-    chips[11]->setBounds(X + 936, 69, 80, 28);    // CHAOS
-    chips[14]->setBounds(X + 1022, 69, 80, 28);   // BUILD
+    brkSel.setBounds(X, 68, 250, 30);
+    barsSel.setBounds(X + 256, 68, 96, 30);
+    bpmSel.setBounds(X + 358, 68, 128, 30);
+    timeSel.setBounds(X + 492, 68, 136, 30);
+    import.setBounds(X + 634, 68, 76, 30);
+    keep.setBounds(X + 716, 68, 106, 30);
+    chips[10]->setBounds(X + 830, 69, 96, 28);    // BREAK MIX
+    chips[11]->setBounds(X + 932, 69, 72, 28);    // CHAOS
+    chips[14]->setBounds(X + 1010, 69, 72, 28);   // BUILD
+    chips[13]->setBounds(X + 1088, 69, 50, 28);   // FX
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
@@ -1240,7 +1250,6 @@ void Main::resized() {
         int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
         mixKnobs[i]->setBounds(mx + 6 + col * 66, top + 42 + row * 100, 62, 96);
     }
-    chips[13]->setBounds(mx + 6 + 3 * 66 + 4, top + 42 + 100 + 30, 62, 34);   // FX, where the knobs' second row leaves room
 }
 
 void Main::paint(Graphics& g) {
@@ -1260,7 +1269,7 @@ void Main::paint(Graphics& g) {
     bool fresh = status.isNotEmpty() && Time::getMillisecondCounter() - statusT < 5000;
     g.setColour(fresh ? th::accent : th::dim);
     g.setFont(th::font(14, 1));
-    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 10, 190, 46,
+    g.drawText(fresh ? status : String("DROP A BREAK OR A SAMPLE ANYWHERE"), 360, 10, 190, 46,
                Justification::centredLeft, true);
     // the tempo
     auto tr = tempo.getBounds().toFloat();
@@ -1315,7 +1324,7 @@ void Main::paint(Graphics& g) {
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
                        "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
-                   chips[14]->getRight() + 12, 68, Editor::W - 16 - chips[14]->getRight() - 12, 30, Justification::centredLeft, true);
+                   chips[13]->getRight() + 10, 68, Editor::W - 16 - chips[13]->getRight() - 10, 30, Justification::centredLeft, true);
     }
     // the patterns
     g.setColour(th::dim);
@@ -1476,7 +1485,7 @@ void Main::timerCallback() {
     for (auto* c : chips) c->repaint();
     play.repaint();
     keep.repaint();
-    for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel, &dawSel}) s->repaint();
+    for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &timeSel, &pickSel, &dawSel}) s->repaint();
     view.setButtonText(grid.view ? "STEPS 33-64" : "STEPS 1-32");
     String nm(proc.model[grid.editing].name);
     if (!patName.isBeingEdited() && patName.getText() != nm) patName.setText(nm, dontSendNotification);

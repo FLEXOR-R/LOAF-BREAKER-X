@@ -178,7 +178,7 @@ private:
     juce::Image face;
     BreakView brk;
     SeqGrid grid;
-    Selector brkSel, barsSel, bpmSel, kickSel, typeSel, pickSel, dawSel;
+    Selector brkSel, barsSel, bpmSel, timeSel, kickSel, typeSel, pickSel, dawSel;
     MidiChip midiChip;
     juce::TextButton presets{"PRESETS"};
     juce::OwnedArray<Knob> kickKnobs, drumKnobs, mixKnobs;

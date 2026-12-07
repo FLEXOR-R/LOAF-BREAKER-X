@@ -120,6 +120,8 @@ struct MixParams {
     // SHRED (the FM-1's): the end of a bar filled by a move, every N bars (0: only when the SHR key asks), LENGTH 1/4,
     // 1/2 or the whole bar
     int shredMove = 0, shredEvery = 0, shredLen = 0;
+    int breakTime = 0;      // 0 NORMAL, 1 HALF, 2 HALF FAST (the FM-1's BREAK TIME)
+    float drumFilter = 0;   // the drums' DJ filter, -1 lowpass .. 0 open .. 1 highpass (the FM-1's DRUM FLT)
     float brkReso = 0.2f;    // the DJ filter's resonance, 0..1
     // CROSS: a kick landing with a snare gives way to it (its attack lowered, its tail kept), as the FM-1's
     float crossAmt = 0;      // 0..1 how far it goes down (0: off)
@@ -272,8 +274,9 @@ public:
 
         double bpm = (tr.hostPlaying || tr.hostTempo) && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
-        brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
-        brkB.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
+        float bbpm = (float)(mix.breakTime ? bpm * 0.5 : bpm);   // BREAK TIME: the break at half the tempo
+        brk.setSpeed(bbpm, mix.brkPitch, mix.brkKeep);
+        brkB.setSpeed(bbpm, mix.brkPitch, mix.brkKeep);
         {   // BREAK MIX: heard per its ACTIVE (ON 5+13: with the kicks, as the FM-1's)
             int act = bmxNow ? (int)BM_ALWAYS : mix.bmActive;
             bool kk = kkNow, on = act == BM_ALWAYS || act == BM_ON_KICK ||
@@ -509,44 +512,51 @@ private:
         }
         // the break: a slice by hand holds; a live roll repeats the step's slice; KILL BREAK silences it
         if (handSlice >= 0) return;
+        // BREAK TIME (the FM-1's): HALF the break a step every other 16th at half speed, its lane in its own 16ths; HALF
+        // FAST the same speed but the lane at the tempo, one step in two heard. The drums keep the tempo.
+        int bt = mix.breakTime;
+        if (bt && (ps & 1)) return;
+        long bps = bt == 1 ? ps / 2 : ps;
+        double blen16 = bt ? len16 * 2.0 : len16;
+        float bstepLen = bt ? stepLen * 2.0f : stepLen;
         // SHRED: in the fill, STUTTER and DRILL roll, TAPE STOP winds down (no new slice), the others below
-        int fz = bState ? -1 : shredZone(ps);
+        int fz = bState ? -1 : shredZone(bps);
         fillRoll = fz >= 0 && (mix.shredMove == SH_STUTTER || mix.shredMove == SH_DRILL) ? (mix.shredMove == SH_STUTTER ? 3 : 4) : 0;
         if (mix.shredMove == SH_TAPE || tapeOn) {
-            if (fz == 0) { rampBoth(0.0f, (float)(shredSteps(mix.shredLen) / per)); tapeOn = true; }
+            if (fz == 0) { rampBoth(0.0f, (float)(shredSteps(mix.shredLen) * (bt == 1 ? 2 : 1) / per)); tapeOn = true; }
             else if (fz < 0 && tapeOn) { rampBoth(halfNow ? 0.5f : 1.0f, 0.003f * fs); tapeOn = false; }
             if (fz > 0 && tapeOn) return;
         }
         // SPLIT: the break lane's even bars (2, 4) from break B when the pattern has one, with B's own Slice Map
         bool switched = false;
         if (rollRate() == 0 && !breakHeld()) {
-            BreakPlayer* want = brkB.get() && ((ps % P.len[L_BREAK]) / 16) % 2 == 1 ? &brkB : &brk;
+            BreakPlayer* want = brkB.get() && ((bps % P.len[L_BREAK]) / 16) % 2 == 1 ? &brkB : &brk;
             if (want != bp) { bp->stop(); bp = want; switched = true; }
         }
         const Break* b = bp->get();
         int ns = b ? b->slices() : kMaxSteps;
-        int loopSlice = (int)((ps % P.len[L_BREAK]) % ns);
+        int loopSlice = (int)((bps % P.len[L_BREAK]) % ns);
         const Step* src = nullptr;
         int sl = -1;
         bool hold = false;
         static const int RL[3] = {L_BS, L_BK, L_BH};
         static const uint8_t RB[3] = {R_S, R_K, R_H};
         for (int j = 0; j < 3 && sl < 0; ++j) {
-            const Step& s = P.at(RL[j], ps);
-            if (s.v && chance(s)) { sl = pickSlice(P, RB[j], loopSlice, ps); if (sl >= 0) src = &s; }
+            const Step& s = P.at(RL[j], bps);
+            if (s.v && chance(s)) { sl = pickSlice(P, RB[j], loopSlice, bps); if (sl >= 0) src = &s; }
         }
         if (sl < 0) {
-            const Step& s = P.at(L_BREAK, ps);
+            const Step& s = P.at(L_BREAK, bps);
             src = &s;
             if (s.v == BK_REST) sl = -2;
             else if (s.v == BK_HOLD || !chance(s)) hold = true;
             else sl = s.v == BK_LOOP ? loopSlice : (int)(s.v - BK_SLICE0) % ns;
         }
-        const Step& fxs = P.at(L_BFX, ps);
+        const Step& fxs = P.at(L_BFX, bps);
         int fx = fxs.v && fxs.v < BFX_N && chance(fxs) ? (int)fxs.v : (int)BFX_NONE;
         if (rollRate() > 0) {
             if (rollAt < 0) {   // armed: it begins on this step, or waits (the break holding) for the next 8th or beat
-                if ((mix.rollStart == RS_8TH && ps % 2) || (mix.rollStart == RS_BEAT && ps % 4)) return;
+                if ((mix.rollStart == RS_8TH && bps % 2) || (mix.rollStart == RS_BEAT && bps % 4)) return;
                 rollSlice = sl >= 0 ? sl : bp->sliceSounding() >= 0 ? bp->sliceSounding() : loopSlice;
                 rollAt = t16;
             }
@@ -557,7 +567,7 @@ private:
         if (breakHeld()) return;   // HALF SPEED, VINYL, FREEZE hold the break as it is
         if (rndNow && sl >= 0) sl = (int)((rng.next() * 0.5f + 0.5f) * (float)ns) % ns;   // RANDOM: any slice
         if (switched && hold && sl != -2) { hold = false; sl = loopSlice; }   // (a HOLD over the switch: B's own slice)
-        if (hold && atStart) { if (fx) bp->fxNow(fx, stepLen); return; }
+        if (hold && atStart) { if (fx) bp->fxNow(fx, bstepLen); return; }
         if (hold) sl = loopSlice;   // (coming in mid-step on a HOLD: the loop's own)
         int rat = std::max<int>(1, src->rat);
         bool chRev = false;
@@ -567,18 +577,18 @@ private:
                 int bl = std::max<int>(1, P.len[L_BREAK]);
                 long loops = k >= 0 ? k / bl : -((-k + bl - 1) / bl);   // from the host's own position: the same in every playback
                 chaosLoops.store(loops);
-                ChaosHit h = chaosAt(cp, b->roles.data(), ns, sl, (int)(ps % bl), bl, chaosEpoch(cp, loops));
+                ChaosHit h = chaosAt(cp, b->roles.data(), ns, sl, (int)(bps % bl), bl, chaosEpoch(cp, loops));
                 sl = h.slice; chRev = h.rev;
                 if (h.kind & CH_ROLL) rat = std::max(rat, h.rat);
             }
         }
         if (fz >= 0 && mix.shredMove == SH_REVERSE) {   // the fill's slices from its last back to its first, turned round
             int L = shredSteps(mix.shredLen), bl = std::max<int>(1, P.len[L_BREAK]);
-            sl = (int)(((ps - fz + (L - 1 - fz)) % bl + bl) % bl) % ns;
+            sl = (int)(((bps - fz + (L - 1 - fz)) % bl + bl) % bl) % ns;
             chRev = !chRev;
         }
         if (fz >= 0 && mix.shredMove == SH_RUSH) {   // a snare of the break each step, x2 then x3
-            int sn = pickSlice(P, R_S, loopSlice, ps);
+            int sn = pickSlice(P, R_S, loopSlice, bps);
             if (sn >= 0) sl = sn;
             rat = std::max(rat, fz < shredSteps(mix.shredLen) / 2 ? 2 : 3);
         }
@@ -587,20 +597,21 @@ private:
         o.rev = (((src->flags & SF_REV) != 0) != revNow) != chRev;   // REVERSE turns every slice round
         o.gain = std::min(1.27f, (float)src->vel / 100.0f);
         o.fx = fx;
-        o.stepLen = stepLen / (float)rat;
+        o.stepLen = bstepLen / (float)rat;
         int bmAct = bmxNow ? (int)BM_ALWAYS : mix.bmActive;
-        if (bmAct == BM_ON_KICK) o.mixRoles = P.at(L_KICK, ps).v && !kkNow ? (uint8_t)7 : (uint8_t)0;
-        else if (bmAct == BM_ON_5_13) o.mixRoles = (uint8_t)(R_K | R_H | ((ps % 16 == 4 || ps % 16 == 12) ? R_S : 0));
+        if (bmAct == BM_ON_KICK) o.mixRoles = P.at(L_KICK, bps).v && !kkNow ? (uint8_t)7 : (uint8_t)0;
+        else if (bmAct == BM_ON_5_13) o.mixRoles = (uint8_t)(R_K | R_H | ((bps % 16 == 4 || bps % 16 == 12) ? R_S : 0));
         bp->play(sl, (float)frac, o);
         if (atStart) crossBreak(sl);
         if (atStart)
-            for (int j = 1; j < rat; ++j) addEv({t16 + len16 * j / rat, 4, 0, sl, o, false, 0});
+            for (int j = 1; j < rat; ++j) addEv({t16 + blen16 * j / rat, 4, 0, sl, o, false, 0});
     }
     void rollHit() {
         int r = rollRate();
         if (r <= 0) { rollAt = -1; return; }
         if (!kbCut) bp->play(rollSlice);
         double len = r == 1 ? 2.0 : r == 2 ? 1.0 : r == 3 ? 0.5 : 0.25;   // (4: SHRED's DRILL, 1/64)
+        if (mix.breakTime == 1) len *= 2.0;   // (BREAK TIME HALF: the break's own 16ths; HALF FAST the tempo's)
         rollAt += len;
     }
     void render(int i, int m) {
@@ -608,6 +619,22 @@ private:
         if (xbOn) for (int j = 0; j < m; ++j) bufK[(size_t)(i + j)] *= crossGain(absT + j);
         absT += m;
         for (Drum& d : drum) d.render(bufDL.data() + i, bufDR.data() + i, m);
+        {   // the drums' DJ filter (the FM-1's DRUM FLT): as the break's, left a lowpass, right a highpass
+            float f = mix.drumFilter;
+            if (std::fabs(f) > 0.02f || std::fabs(dfltSm) > 0.02f) {
+                for (int j = i; j < i + m; ++j) {
+                    dfltSm += (f - dfltSm) * fltK;
+                    if (((j - i) & 15) == 0) {
+                        float a = std::fabs(dfltSm);
+                        float hz = dfltSm < 0 ? 20000.0f * std::pow(0.005f, a) : 20.0f * std::pow(150.0f, a);
+                        dflt.set(fs, hz, 0.8f); dfltR.set(fs, hz, 0.8f);
+                    }
+                    float lo, bp, hi, lo2, bp2, hi2;
+                    dflt.run(bufDL[(size_t)j], lo, bp, hi); dfltR.run(bufDR[(size_t)j], lo2, bp2, hi2);
+                    bufDL[(size_t)j] = dfltSm < 0 ? lo : hi; bufDR[(size_t)j] = dfltSm < 0 ? lo2 : hi2;
+                }
+            }
+        }
         brk.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
         if (brkB.get()) brkB.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
         bool kbFade = kbNow && mix.kbrMode == KB_FADE;
@@ -781,12 +808,12 @@ private:
     Pattern pats[kPatterns];
     std::vector<float> bufK, bufKR, bufDL, bufDR, bufL, bufR;
     FxUnit fxu[4];
-    Svf flt, fltR;
+    Svf flt, fltR, dflt, dfltR;
     Limiter lim;
     Delay<64> dDL, dDR, dBL, dBR;
     Delay<512> dStem[6];
     Rng rng;
-    float fltSm = 0, fltK = 0.001f, duckG = 1, duckRel = 0.0005f;
+    float fltSm = 0, dfltSm = 0, fltK = 0.001f, duckG = 1, duckRel = 0.0005f;
     bool running = false;
     double pos = 0, rollAt = -1, per = 0.001;
     long nextStep = 0, k0 = 0;

@@ -1,4 +1,12 @@
-# LOAF BREAKER X: notes for Claude sessions
+# LOAF BREAKER X (VST-X): notes for Claude sessions
+
+VST-X (7 Dec 2026, FLEXOR: "on va parler de VST-X pour parler de cette VST indépendante"): what FLEXOR calls this
+plugin. **Every firmware function that makes or changes sound comes here too** (FLEXOR, the same day: "dès que je
+rajoute une fonction pertinente au firmware de la FM1, il soit reporté ... sur la VST-X ... une fonction ... qui rajoute
+de l'audio, qui rajoute un effet sur le kick"): after the FM-1 and the FM-1's VST (the firmware's CLAUDE.md, FLEXOR-R/
+loaf-breaker's dev, says the order), rethought here: no aliasing, a window with a picture of what it does wherever one
+makes sense (FLEXOR: "chaque effet puisse avoir un visuel qui est attaché quand c'est pertinent"), its tests, a TEST.
+The firmware's menus, screen and storage stay its own.
 
 FLEXOR's plugin of its own (7 Dec 2026, FLEXOR: "une VST qui n'est pas en lien avec la machine FM1 ... fini les
 soucis d'aliasing ... complètement indépendante ... un fonctionnement et un visuel un peu plus digeste", keeping
@@ -182,6 +190,12 @@ as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOL
 
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
+
+BREAK TIME and DRUM FLT (7 Dec 2026, the FM-1's, brought over by the rule above): MixParams breakTime (onStep's break
+section returns on odd 16ths when set; `bps` the lane's step, ps / 2 for HALF, ps for HALF FAST; `blen16` / `bstepLen`
+doubled; the players' speed at half the tempo; rollHit's lengths doubled in HALF only), drumFilter (render: the drums'
+bus through `dflt` / `dfltR`, mapped as the break's DJ filter). Parameters b_time, d_filter; TIME in the break's
+toolbar, DRUM FLT in MIX (the FX chip moved to the toolbar).
 
 The FM-1 as a controller (7 Dec 2026, FLEXOR: "piloter ... avec ma FM1 ... play pause ... un petit contrôleur MIDI
 qui fonctionne avec la VST nativement"): the firmware's CONTROLLER (app.c's comment at `ctl_on`, main.c ctl_*): channel

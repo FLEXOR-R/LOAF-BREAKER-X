@@ -59,6 +59,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   1, 2, 4, 8 loops, counted from the DAW's position: the same in every playback); TARGET (ALL, NO KICK, SNARES, HATS);
   WHERE (EVERYWHERE, EVEN BARS, LAST BEAT, LAST BAR, OFFBEATS); heard ALWAYS or ON THE CHS KEY. Its window draws each
   step as it will play; PRINT writes it into the pattern (to edit by hand), UNDO takes it back.
+- **BREAK TIME** (TIME by the break's BPM): NORMAL; HALF, the break at half the tempo (a slice every other 16th, its
+  lane in its own 16ths) while the drums keep it; HALF FAST, the lane at the tempo, one step in two heard. **DRUM FLT**
+  (MIX): the drums' DJ filter, a lowpass left, a highpass right.
 - **The FM-1 as a controller** (the FM-1 button in the header): VST-X speaks the firmware's CONTROLLER mode (0.9.79),
   channel 16 both ways. Route the FM-1's MIDI into VST-X and VST-X's MIDI out to the FM-1 (Ableton: a MIDI track from
   the FM-1 into VST-X, another from VST-X to the FM-1; FL Studio: the plugin's MIDI output port; the Standalone: its
