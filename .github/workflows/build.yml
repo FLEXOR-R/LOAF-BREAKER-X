@@ -1,0 +1,143 @@
+# LOAF BREAKER X: every push to main is a TEST (one draft pre-release, "LOAF BREAKER X TEST", replaced at each push);
+# a push to release (git push origin main:release, only when FLEXOR asks) is a release lbx-vA.B.C (the VERSION file).
+# Linux checks the engine (tests/render.cpp: the sound, the grid, the aliasing), the plugin as a host drives it
+# (tests/snap.cpp) and pluginval; Windows builds the VST3 and the Standalone; the Mac (VST3, AU, Standalone, universal)
+# at a release and when run by hand (a private repository's Mac minutes count ten times).
+name: Build
+on:
+  push:
+    branches: [main, release]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libgl1-mesa-dev \
+            xvfb ninja-build
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target LoafBreakerX_VST3 lbx_render lbx_snap -j4
+      - name: The engine (sound, grid, aliasing)
+        run: mkdir -p out && build/lbx_render Resources/breaks out
+      - name: The plugin as a host drives it; its window
+        run: xvfb-run -a build/lbx_snap_artefacts/Release/lbx_snap out/window.png
+      - name: pluginval
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pv.zip && chmod +x pluginval
+          xvfb-run -a ./pluginval --strictness-level 5 --skip-gui-tests --validate "build/LoafBreakerX_artefacts/Release/VST3/LOAF BREAKER X.vst3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-checks
+          path: out/
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (JUCE, MSVC)
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --target LoafBreakerX_VST3 LoafBreakerX_Standalone -- /m
+      - name: pluginval
+        shell: bash
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          unzip -q pv.zip
+          ./pluginval.exe --strictness-level 5 --skip-gui-tests --validate "build/LoafBreakerX_artefacts/Release/VST3/LOAF BREAKER X.vst3"
+      - name: The version and the package
+        shell: bash
+        run: |
+          V="$(cat VERSION)"
+          [ "$GITHUB_REF_NAME" = release ] || V="$V-test${{ github.run_number }}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          A="build/LoafBreakerX_artefacts/Release"
+          P="LOAF-BREAKER-X-$V-Windows"
+          mkdir -p "pkg/$P/VST3" "pkg/$P/Standalone"
+          cp -r "$A/VST3/LOAF BREAKER X.vst3" "pkg/$P/VST3/"
+          cp "$A/Standalone/LOAF BREAKER X.exe" "pkg/$P/Standalone/"
+          cp INSTALL.txt "pkg/$P/LISEZ-MOI.txt"
+          cd pkg && 7z a -bd "../$P.zip" "$P" > /dev/null
+          echo "PKG=$P" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.zip
+      - name: TEST (main; the one before it replaced)
+        if: github.ref_name == 'main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete lbx-test --cleanup-tag -y || true
+          gh release create lbx-test "$PKG.zip" --prerelease --target "$GITHUB_SHA" \
+            --title "LOAF BREAKER X TEST ($VERSION)" \
+            --notes "A test build (Windows: VST3 and Standalone), replaced at the next push. $(git log -1 --format=%s)"
+      - name: Release (release branch, FLEXOR's go)
+        if: github.ref_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "lbx-v$VERSION" > /dev/null 2>&1 && gh release upload "lbx-v$VERSION" "$PKG.zip" --clobber || \
+            gh release create "lbx-v$VERSION" "$PKG.zip" --latest --target "$GITHUB_SHA" \
+              --title "LOAF BREAKER X $VERSION" --notes "LOAF BREAKER X $VERSION (Windows: VST3 and Standalone; Mac: VST3, AU and Standalone)."
+
+  mac:
+    needs: [linux, windows]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (github.ref_name == 'release' || github.event_name == 'workflow_dispatch') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (VST3 AU Standalone, universal)
+        run: |
+          command -v ninja > /dev/null || brew install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build --target LoafBreakerX_VST3 LoafBreakerX_AU LoafBreakerX_Standalone -j4
+      - name: Signed (ad hoc); auval
+        run: |
+          A="build/LoafBreakerX_artefacts/Release"
+          for B in "$A/VST3/LOAF BREAKER X.vst3" "$A/AU/LOAF BREAKER X.component" "$A/Standalone/LOAF BREAKER X.app"; do
+            codesign --force --deep -s - "$B" && codesign --verify --deep "$B"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$A/AU/LOAF BREAKER X.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2> /dev/null || true
+          sleep 3
+          auval -v aumu Lbx1 Flxr
+      - name: The package
+        run: |
+          V="$(cat VERSION)"
+          [ "$GITHUB_REF_NAME" = release ] || V="$V-test${{ github.run_number }}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          A="build/LoafBreakerX_artefacts/Release"
+          P="LOAF-BREAKER-X-$V-Mac"
+          mkdir -p "pkg/$P"
+          cp -R "$A/VST3/LOAF BREAKER X.vst3" "$A/AU/LOAF BREAKER X.component" "$A/Standalone/LOAF BREAKER X.app" "pkg/$P/"
+          cd pkg && ditto -c -k --keepParent "$P" "../$P.zip"
+          echo "PKG=$P" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}.zip
+      - name: Onto the release or the TEST
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=lbx-test; [ "$GITHUB_REF_NAME" = release ] && T="lbx-v$(cat VERSION)"
+          gh release upload "$T" "$PKG.zip" --clobber || true

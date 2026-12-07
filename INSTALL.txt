@@ -1,0 +1,7 @@
+LOAF BREAKER X (Windows)
+
+VST3 : copie le dossier "LOAF BREAKER X.vst3" dans C:\Program Files\Common Files\VST3\
+       puis relance l'analyse des plugins dans ton DAW (Ableton : Préférences > Plug-ins > Rescan).
+Standalone : lance "LOAF BREAKER X.exe" (Options > Audio/MIDI Settings pour la carte son).
+
+Tout est dans le plugin : les breaks, les kicks, les drums. Il ne parle pas au FM-1.
