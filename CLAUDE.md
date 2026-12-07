@@ -81,6 +81,12 @@ state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audi
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
 
+UNDO / REDO (7 Dec 2026): in Processor::commit (every pattern edit goes through it): a pattern that differs from its
+`committed` copy (memcmp: Pattern is all bytes, no padding) pushes that copy on `undoStack` (one step for the same
+pattern within 600 ms: a drag; 200 kept), REDO cleared; `undo` / `redo` swap with `redoStack` and commit; off while
+the constructor and setStateInformation commit (`undoOn`, `undoReset`). The window: ↶ ↷ by the MIDI chip (dimmed when
+empty), Main::keyPressed Ctrl / Cmd + Z, + Shift or Y; the grid takes the keyboard focus on a click.
+
 Kick memories (7 Dec 2026, the FM-1's KICK 1-20 for a DAW's tracks): Engine.h `SpscQueue` (PatternQueue and KickQueue
 are it), `kickMems` M1-M8 handed over whole, Pattern.kick (0 the knobs, 1..8 a memory), `chooseKick` each block and as
 a pattern comes in (onStep's switch, start): `knobKick` from setKick or `kmem[]`; `kickPlaying` for the window. The

@@ -23,6 +23,8 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **UNDO / REDO** of the patterns: the arrows by the MIDI chip, Ctrl / Cmd + Z, Ctrl / Cmd + Shift + Z or Ctrl + Y;
+  every edit (steps, lanes, PICK, a pattern's kick, CLEAR, PASTE, CHAOS's PRINT), a drag one step, 200 kept.
 - **Kick memories**: M1-M8 in the KICK editor (a click puts a memory back on the knobs, a right click stores the knobs
   in it); each pattern plays the knobs' kick or a memory (the KICK lane's right click: THIS PATTERN'S KICK), switched as
   the pattern comes in: a track's patterns, each its own kick.

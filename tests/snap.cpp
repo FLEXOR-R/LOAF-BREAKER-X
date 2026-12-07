@@ -110,6 +110,20 @@ int main(int argc, char** argv) {
         p->processBlock(b2, m2);
         CHECK(p->engine.liveMidi.load() == 0, "MIDI note offs didn't let the keys go");
     }
+    // UNDO / REDO: two quick edits of a pattern one step, another pattern's another; undone, redone
+    {
+        uint8_t v0 = p->model[6].s[lbx::L_SNARE][3].v, w0 = p->model[9].s[lbx::L_HAT][1].v;
+        p->model[6].s[lbx::L_SNARE][3].v = v0 ? 0 : 1; p->commit(6);
+        p->model[6].s[lbx::L_SNARE][4].v ^= 1; p->commit(6);   // (a drag: the same step)
+        p->model[9].s[lbx::L_HAT][1].v = w0 ? 0 : 1; p->commit(9);
+        int u1 = p->undo(), u2 = p->undo(), u3 = p->undo();
+        bool back = p->model[6].s[lbx::L_SNARE][3].v == v0 && p->model[9].s[lbx::L_HAT][1].v == w0;
+        int r1 = p->redo();
+        bool again = p->model[6].s[lbx::L_SNARE][3].v != v0 && p->model[9].s[lbx::L_HAT][1].v == w0;
+        p->redo();
+        std::printf("UNDO: %d then %d then %d (nothing); back as before %s; REDO pattern %d %s\n", u1, u2, u3, back ? "yes" : "NO", r1, again ? "again" : "NOT AGAIN");
+        CHECK(u1 == 9 && u2 == 6 && u3 == -1 && back && r1 == 6 && again, "UNDO / REDO");
+    }
     // a kick memory and a pattern playing it: kept
     {
         auto* tp = dynamic_cast<RangedAudioParameter*>(p->params.getParameter("k_tune"));

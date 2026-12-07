@@ -549,6 +549,7 @@ void SeqGrid::editStep(int lane, int step) {
 }
 
 void SeqGrid::mouseDown(const MouseEvent& e) {
+    if (auto* m = findParentComponentOfClass<Main>()) m->grabKeyboardFocus();   // (Ctrl / Cmd + Z there)
     int l = laneAt(e.position.y);
     if (l < 0) return;
     if (inLabel(e.position.x)) {
@@ -913,6 +914,12 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
         grid.repaint();
     };
     for (auto* b : {&clear, &copy, &paste, &view}) addAndMakeVisible(b);
+    undoB.onClick = [this] { undoRedo(false); };
+    redoB.onClick = [this] { undoRedo(true); };
+    undoB.setTooltip("UNDO (CTRL / CMD + Z)");
+    redoB.setTooltip("REDO (CTRL / CMD + SHIFT + Z)");
+    for (auto* b : {&undoB, &redoB}) addAndMakeVisible(b);
+    setWantsKeyboardFocus(true);
     midiChip.pattern = [this] { return grid.editing; };
     addAndMakeVisible(midiChip);
 
@@ -1034,6 +1041,19 @@ void Main::padMenu(int i) {
     });
 }
 
+void Main::undoRedo(bool redo) {
+    int i = redo ? proc.redo() : proc.undo();
+    if (i < 0) { say(redo ? "NOTHING TO REDO" : "NOTHING TO UNDO"); return; }
+    editPattern(i);
+    say(String(redo ? "REDO" : "UNDO") + ": PATTERN " + String(i + 1));
+}
+bool Main::keyPressed(const KeyPress& k) {
+    bool cmd = k.getModifiers().isCommandDown();
+    if (cmd && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { undoRedo(k.getModifiers().isShiftDown()); return true; }
+    if (cmd && (k.getKeyCode() == 'Y' || k.getKeyCode() == 'y')) { undoRedo(true); return true; }
+    return false;
+}
+
 void Main::laneMenu(int l) {
     PopupMenu m, len;
     bool drum = l >= lbx::L_KICK;
@@ -1117,10 +1137,13 @@ void Main::resized() {
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
-    patName.setBounds(X + 80 + 16 * 36 + 4, 252, 118, 28);
-    pickSel.setBounds(X + 80 + 16 * 36 + 128, 252, 138, 28);
-    midiChip.setBounds(944, 252, 46, 28);
-    view.setBounds(R - 3 * 66 - 74, 252, 72, 28);
+    const int pb = X + 80 + 16 * 36;
+    patName.setBounds(pb + 4, 252, 90, 28);
+    pickSel.setBounds(pb + 98, 252, 118, 28);
+    midiChip.setBounds(pb + 220, 252, 46, 28);
+    undoB.setBounds(pb + 270, 252, 28, 28);
+    redoB.setBounds(pb + 300, 252, 28, 28);
+    view.setBounds(pb + 332, 252, R - 3 * 66 + 4 - (pb + 332) - 4, 28);
     clear.setBounds(R - 3 * 66 + 4, 252, 62, 28);
     copy.setBounds(R - 2 * 66 + 4, 252, 62, 28);
     paste.setBounds(R - 66 + 4, 252, 62, 28);
@@ -1370,6 +1393,8 @@ void Main::filesDropped(const StringArray& files, int x, int y) {
 }
 
 void Main::timerCallback() {
+    undoB.setEnabled(proc.canUndo());
+    redoB.setEnabled(proc.canRedo());
     brk.repaint();
     grid.repaint();
     repaint(tempo.getBounds());

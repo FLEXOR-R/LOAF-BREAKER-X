@@ -180,6 +180,8 @@ Processor::Processor()
     for (int i = 0; i < kPads; ++i) { padFn[i].store((uint8_t)PD[i]); padLatch[i] = (i >= 5 && i <= 7) || i >= 9; }
     lbx::defaultPatterns(model);
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
+    undoReset();
+    undoOn = true;
     auto g = [&](const char* id) { return params.getRawParameterValue(id); };
     raw.k_tune = g("k_tune"); raw.k_drop = g("k_drop"); raw.k_dropms = g("k_dropms"); raw.k_decay = g("k_decay");
     raw.k_click = g("k_click"); raw.k_punch = g("k_punch"); raw.k_drive = g("k_drive"); raw.k_disto = g("k_disto");
@@ -227,8 +229,38 @@ void Processor::selectBreak(int i) {
 }
 
 void Processor::commit(int i) {
+    if (undoOn && std::memcmp(&model[i], &committed[i], sizeof(lbx::Pattern)) != 0) {
+        auto now = Time::getMillisecondCounter();
+        if (!(i == lastUndoIdx && now - lastUndoMs < 600 && !undoStack.empty() && undoStack.back().first == i)) {
+            undoStack.emplace_back(i, committed[i]);
+            if (undoStack.size() > 200) undoStack.erase(undoStack.begin());
+        }
+        redoStack.clear();
+        lastUndoIdx = i; lastUndoMs = now;
+        committed[i] = model[i];
+    }
     if (!engine.queue.push(i, model[i])) pending |= 1u << i;
     else pending &= ~(1u << i);
+}
+int Processor::undo() {
+    if (undoStack.empty()) return -1;
+    auto [i, p] = undoStack.back();
+    undoStack.pop_back();
+    redoStack.emplace_back(i, model[i]);
+    model[i] = committed[i] = p;
+    lastUndoIdx = -1;
+    commit(i);
+    return i;
+}
+int Processor::redo() {
+    if (redoStack.empty()) return -1;
+    auto [i, p] = redoStack.back();
+    redoStack.pop_back();
+    undoStack.emplace_back(i, model[i]);
+    model[i] = committed[i] = p;
+    lastUndoIdx = -1;
+    commit(i);
+    return i;
 }
 void Processor::timerCallback() {
     for (int i = 0; i < lbx::kPatterns; ++i)
@@ -736,7 +768,10 @@ void Processor::setStateInformation(const void* data, int size) {
         kmemSet[i] = true;
         engine.kickMems.push(i, kmem[i]);
     }
+    undoOn = false;
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
+    undoReset();
+    undoOn = true;
     engine.nextPattern.store(jlimit(0, lbx::kPatterns - 1, (int)pats.getProperty("now", 0)));
     // the breaks: the built-in ones, then the project's
     list.erase(std::remove_if(list.begin(), list.end(), [](lbx::Break* b) { return b->user; }), list.end());

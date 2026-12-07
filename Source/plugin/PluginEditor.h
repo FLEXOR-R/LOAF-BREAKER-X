@@ -160,6 +160,8 @@ public:
     void fileDragEnter(const juce::StringArray&, int, int) override { dragging = true; repaint(); }
     void fileDragExit(const juce::StringArray&) override { dragging = false; repaint(); }
     void editPattern(int i);   // (the pictures: tests/shots.cpp)
+    bool keyPressed(const juce::KeyPress&) override;   // Ctrl / Cmd + Z: UNDO; + Shift, or Y: REDO
+    void undoRedo(bool redo);
     void openPanel(const juce::String& id);   // a floating window: opened, or closed if it was
     bool panelOpen(const juce::String& id) const { return floats.count(id) > 0; }
     juce::Component* panel(const juce::String& id) { auto it = floats.find(id); return it == floats.end() ? nullptr : it->second.get(); }
@@ -185,6 +187,7 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> filterAtt, tempoAtt;
     Pad play, keep;
     juce::TextButton import{"IMPORT"}, clear{"CLEAR"}, copy{"COPY"}, paste{"PASTE"}, view{"STEPS 1-32"};
+    juce::TextButton undoB{juce::CharPointer_UTF8("\xe2\x86\xb6")}, redoB{juce::CharPointer_UTF8("\xe2\x86\xb7")};
     juce::Label patName;
     std::unique_ptr<juce::FileChooser> chooser;
     lbx::Pattern clip;

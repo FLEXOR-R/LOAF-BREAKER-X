@@ -46,6 +46,12 @@ public:
     // the message thread's side
     lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
     void commit(int i);
+    // UNDO / REDO of the patterns (the window's thread): every commit that changed a pattern is a step; edits of the same
+    // pattern within 600 ms one step (a drag); 200 kept. They return the pattern changed back (-1: nothing to undo)
+    int undo();
+    int redo();
+    bool canUndo() const { return !undoStack.empty(); }
+    bool canRedo() const { return !redoStack.empty(); }
     void applyKickPreset(int i);
     void applyKick(const lbx::KickParams& k);       // the KICK knobs set to a whole kick (told to the host)
     // the kick memories M1-M8: the knobs stored, recalled; a pattern may play one (Pattern.kick)
@@ -86,7 +92,13 @@ private:
     void timerCallback() override;
     void onMidi(const juce::MidiMessage&, const lbx::Transport&, int dawMode);
     lbx::Loudness loud;
-    uint32_t padUi = 0, padMidi = 0;   // the keys on: the window's (message thread), MIDI's (audio thread)
+    uint32_t padUi = 0, padMidi = 0;
+    std::vector<std::pair<int, lbx::Pattern>> undoStack, redoStack;
+    lbx::Pattern committed[lbx::kPatterns];
+    bool undoOn = false;
+    int lastUndoIdx = -1;
+    juce::uint32 lastUndoMs = 0;
+    void undoReset() { undoStack.clear(); redoStack.clear(); for (int i = 0; i < lbx::kPatterns; ++i) committed[i] = model[i]; }   // the keys on: the window's (message thread), MIDI's (audio thread)
     uint32_t padMask(uint32_t on) const;
     bool wasPlaying = false;
     double dawLastPpq = -1e9;   // the host's place at the last note on (CLIP GATE)
