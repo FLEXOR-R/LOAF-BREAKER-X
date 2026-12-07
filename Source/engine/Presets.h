@@ -9,6 +9,32 @@ namespace lbx {
 
 struct KickPreset { const char* name; KickParams p; };
 
+// the drums' presets (a first set by the FM-1's styles: 909, drum & bass, crossbreed, gabber; to be tuned by ear)
+struct DrumPreset { const char* name; float level, tune, decay, tone, snap, shape, layer, gate; };
+inline const DrumPreset* drumPresets(int kind, int& n) {
+    static const DrumPreset SN[] = {{"909", 0.7f, 0, 0.5f, 0.5f, 0, 0.5f, 0, 0},
+                                    {"DNB TIGHT", 0.72f, 3, 0.25f, 0.65f, 0.6f, 0.7f, 0, 0.22f},
+                                    {"ROLLER", 0.7f, 1, 0.35f, 0.55f, 0.4f, 0.6f, 0.15f, 0},
+                                    {"FAT", 0.75f, -3, 0.7f, 0.4f, 0.2f, 0.3f, 0.3f, 0},
+                                    {"AMEN SNAP", 0.7f, 2, 0.3f, 0.7f, 0.75f, 0.8f, 0, 0.3f},
+                                    {"CROSS", 0.72f, 2, 0.3f, 0.75f, 0.8f, 0.6f, 0.5f, 0.2f},
+                                    {"GABBER", 0.75f, -2, 0.5f, 0.8f, 0.5f, 0.4f, 0.6f, 0}};
+    static const DrumPreset HH[] = {{"909", 0.7f, 0, 0.5f, 0.5f, 0, 0.5f, 0, 0},
+                                    {"TIGHT", 0.68f, 1, 0.2f, 0.7f, 0.3f, 0.5f, 0, 0.1f},
+                                    {"METAL", 0.65f, 0, 0.45f, 0.4f, 0, 0.85f, 0, 0},
+                                    {"DNB", 0.7f, 2, 0.35f, 0.6f, 0.2f, 0.6f, 0.3f, 0},
+                                    {"HISS", 0.62f, 0, 0.5f, 0.8f, 0, 0.3f, 0.8f, 0}};
+    static const DrumPreset CP[] = {{"909", 0.7f, 0, 0.5f, 0.5f, 0, 0.5f, 0, 0},
+                                    {"TIGHT", 0.72f, 1, 0.2f, 0.6f, 0.3f, 0.35f, 0, 0.2f},
+                                    {"BIG", 0.75f, -1, 0.8f, 0.45f, 0, 0.7f, 0.4f, 0},
+                                    {"CROSS", 0.72f, 2, 0.4f, 0.7f, 0.5f, 0.5f, 0.2f, 0}};
+    switch (kind) {
+    case 0: n = (int)(sizeof SN / sizeof SN[0]); return SN;
+    case 1: n = (int)(sizeof HH / sizeof HH[0]); return HH;
+    default: n = (int)(sizeof CP / sizeof CP[0]); return CP;
+    }
+}
+
 inline const KickPreset* kickPresets(int& n) {
     // each set field by field (KickParams grows: never by position)
     auto K = [](float tune, float drop, float dropMs, float decay, float click, float punch, float drive, float disto, int type,

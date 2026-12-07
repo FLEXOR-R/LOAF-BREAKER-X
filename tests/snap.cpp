@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
     p->padSet(0, true); p->padSet(0, false);
     CHECK(p->engine.liveUi.load() == 0, "a latched key didn't let go");
     p->padSet(4, true);
-    CHECK(p->engine.liveUi.load() == lbx::pfBit(lbx::PF_REV), "key 5 isn't REV");
+    CHECK(p->engine.liveUi.load() == lbx::pfBit(lbx::PF_RISE), "key 5 isn't RISE");
     p->padSet(4, false);
     {
         AudioBuffer<float> b2(2, blk);

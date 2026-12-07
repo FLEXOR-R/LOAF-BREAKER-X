@@ -5,6 +5,7 @@
 #include "engine/Presets.h"
 #include "engine/Wav.h"
 #include "engine/Loudness.h"
+#include "engine/Arp.h"
 #include <memory>
 #include <cstdio>
 #include <functional>
@@ -548,6 +549,84 @@ int main(int argc, char** argv) {
               "CHAOS's rolls (%.2f, %.2f)", rh, rs);
         CHECK(same == 32 && diff > 8, "CHAOS isn't the same every loop, or EVOLVE changes nothing");
         rb.roles.fill(0);
+    }
+
+    // the ARP's keys on noise at 120 BPM (a bar 2 s): RISE takes the lows away over the bar and gives them back a quarter
+    // bar after; DIVE the highs; RADIO both ends; PAN one side then the other; BOOM the lows up; all let go: untouched
+    {
+        double per = 120.0 / 60.0 * 4.0 / fs;
+        Rng nz;
+        size_t N = (size_t)fs * 4;
+        std::vector<float> in(N);
+        for (auto& v : in) v = 0.3f * nz.next();
+        auto runArp = [&](int fx, double fromS, double toS, std::vector<float>& L, std::vector<float>& R) {
+            ArpBank a; a.prepare(fs);
+            L = in; R = in;
+            for (size_t i = 0; i < N; i += 256) {
+                int m = (int)std::min<size_t>(256, N - i);
+                double t = (double)i / fs;
+                a.run(L.data() + i, R.data() + i, m, t >= fromS && t < toS ? 1u << fx : 0u, per);
+            }
+        };
+        auto band = [&](const std::vector<float>& x, double t, float lo, float hi) {   // dB in a band, 100 ms from t
+            Biquad a, b; a.highpass(fs, lo, 0.707); b.lowpass(fs, hi, 0.707);
+            double e = 0; size_t s0 = (size_t)(t * fs), s1 = s0 + (size_t)(0.1 * fs);
+            for (size_t i = s0 - 4000; i < s1; ++i) { float y = b.run(a.run(x[i])); if (i >= s0) e += (double)y * y; }
+            return 10 * std::log10(e + 1e-30);
+        };
+        std::vector<float> L, R;
+        runArp(AX_RISE, 0.1, 2.3, L, R);
+        double riseLo = band(L, 2.1, 40, 150) - band(in, 2.1, 40, 150), riseBack = band(L, 3.2, 40, 150) - band(in, 3.2, 40, 150);
+        bool riseClean = std::equal(L.begin() + (size_t)(3.5 * fs), L.end(), in.begin() + (size_t)(3.5 * fs));
+        runArp(AX_DIVE, 0.1, 2.3, L, R);
+        double diveHi = band(L, 2.1, 3000, 12000) - band(in, 2.1, 3000, 12000);
+        runArp(AX_RADIO, 0.1, 2.3, L, R);
+        double radLo = band(L, 1.0, 40, 150) - band(in, 1.0, 40, 150), radMid = band(L, 1.0, 1000, 1500) - band(in, 1.0, 1000, 1500);
+        runArp(AX_PAN, 0.1, 2.3, L, R);
+        double e1 = 0, e2 = 0;   // the left's level against the right's, half a cycle apart
+        for (size_t i = (size_t)(1.0 * fs); i < (size_t)(1.0 * fs) + 1000; ++i) { e1 += L[i] * L[i] - R[i] * R[i]; }
+        for (size_t i = (size_t)(1.125 * fs); i < (size_t)(1.125 * fs) + 1000; ++i) { e2 += L[i] * L[i] - R[i] * R[i]; }
+        runArp(AX_BOOM, 0.1, 2.3, L, R);
+        double boom = band(L, 1.0, 40, 90) - band(in, 1.0, 40, 90);
+        runArp(AX_JET, 0.1, 2.3, L, R);
+        bool jetMoves = std::fabs(band(L, 1.0, 1000, 8000) - band(in, 1.0, 1000, 8000)) > 0.3;
+        std::printf("ARP keys: RISE the lows %.1f dB after a bar, %.1f dB once back, untouched after %s; DIVE the highs %.1f dB; RADIO lows %.1f, its band %.1f;"
+                    " PAN %s; BOOM %+.1f dB; JET %s\n", riseLo, riseBack, riseClean ? "yes" : "NO", diveHi, radLo, radMid,
+                    e1 * e2 < 0 ? "side to side" : "STILL", boom, jetMoves ? "sweeps" : "DOES NOTHING");
+        CHECK(riseLo < -20 && std::fabs(riseBack) < 0.5 && riseClean, "RISE");
+        CHECK(diveHi < -20, "DIVE");
+        CHECK(radLo < -10 && radMid > -6, "RADIO");   // (its drive makes some lows of its own out of the noise)
+        CHECK(e1 * e2 < 0, "PAN");
+        CHECK(boom > 5, "BOOM");
+        CHECK(jetMoves, "JET");
+    }
+
+    // the drum lab: each setting changes its drum; GATE silent past its time; at the defaults the drum as it was
+    {
+        auto drumOf = [&](int kind, std::function<void(DrumParams&)> set, bool open = false) {
+            Drum d((DrumKind)kind); d.prepare(fs);
+            DrumParams q; set(q); d.setParams(q); d.trigger(1.0f, open);
+            std::vector<float> l((size_t)fs / 2, 0.0f), r((size_t)fs / 2, 0.0f);
+            d.render(l.data(), r.data(), (int)l.size());
+            return l;
+        };
+        int moved = 0, total = 0;
+        bool gated = true;
+        for (int kind = 0; kind < 3; ++kind) {
+            auto ref = drumOf(kind, [](DrumParams&) {});
+            for (auto set : std::vector<std::function<void(DrumParams&)>>{[](DrumParams& q) { q.snap = 0.8f; }, [](DrumParams& q) { q.shape = 0.1f; },
+                                                                           [](DrumParams& q) { q.shape = 0.9f; }, [](DrumParams& q) { q.layer = 0.7f; }}) {
+                auto x = drumOf(kind, set);
+                double dd = 0, e = 0;
+                for (size_t i = 0; i < x.size(); ++i) { dd += (x[i] - ref[i]) * (x[i] - ref[i]); e += ref[i] * ref[i]; }
+                ++total; moved += 10 * std::log10(dd / e + 1e-30) > -20;
+            }
+            auto g = drumOf(kind, [](DrumParams& q) { q.gate = 0.1f; q.decay = 1; });
+            size_t past = (size_t)((drumGateMs(0.1f) + 4) * 0.001f * fs);
+            for (size_t i = past; i < g.size(); ++i) if (g[i] != 0.0f) { gated = false; break; }
+        }
+        std::printf("drum lab: %d of %d settings change their drum; GATE %s\n", moved, total, gated ? "silent past its time" : "LETS IT RING");
+        CHECK(moved == total && gated, "the drum lab");
     }
 
     // the FX chain: each effect on its own (its figures), the slots' routing in the engine, nothing when empty

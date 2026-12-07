@@ -66,10 +66,21 @@ The black keys (7 Dec 2026, the FM-1's BKF_*, rethought): Engine.h `PadFn` (PF_R
 (Dsp.h DubDelay, 3/16, crossed), BMX (BREAK MIX as ALWAYS), X2 X4 TRI (the kicks: odd steps, every step, 8th-note
 triplets from the next beat), and the edges: HLF (the voice playing runs on at 0.5, the steps quiet: `breakHeld`, as the
 firmware's 7 Dec fix), VNL (down to 0 over a beat, back in 80 ms), FRZ (the place taken, played again every half 16th).
-The processor: `padFn[12]` / `padLatch[12]` (R8 R16 R32 DUB REV FRZ GAT X2 X4 TRI KIL KBR, the last five latched), the
+The ARP's effects as keys (7 Dec 2026): PF_RISE .. PF_BOOM, Arp.h `ArpBank` on the break (render, before DUB): RISE a
+highpass 20 Hz - 2 kHz over the bar held and back over a quarter bar let go (the FM-1's RETURN), DIVE a lowpass 20 kHz
+- 200 Hz, RADIO two bandpasses at 1.2 kHz driven, JET a flanger, PAN on the 8ths, BOOM +9 dB at 110 Hz; 5 ms fades;
+none on: untouched. The processor: `padFn[12]` / `padLatch[12]` (the FM-1's FLEXOR LAYOUT: R8 R16 R32 DUB RISE TRI X4
+X2 GAT CHS KIL KBR; TRI X4 X2 CHS KIL KBR latched), the
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
+
+The drums' lab (7 Dec 2026, the FM-1's SNARE / HAT / CLAP LABS and drum presets, rethought): Drums.h DrumParams snap
+shape layer gate (0, 0.5, 0, 0: the drum as it was, each new term only when set; `shape == 0.5f` keeps the old maths):
+SNAP a 2.5 kHz noise crack, SHAPE the snare's DROP / the hat's METAL (the six oscillators spread) / the clap's SPREAD
+(its bursts' gap), LAYER a CLAP in the snare / NOISE on the hat / a falling BODY under the clap, GATE a cut at
+drumGateMs. Presets.h `drumPresets(kind)` (a first set to be chosen by ear, as the firmware's were); parameters
+X_snap X_shape X_layer X_gate (X: s h c), `applyDrumPreset`; the drum window: PRESET, the two knob rows.
 
 FX (7 Dec 2026, the FM-1's FX slots for the DAW): Source/engine/Fx.h `FxUnit` (stereo at the host's rate, every line
 in prepare; a new type starts clean: `reset`): REVERB an 8-line FDN (Householder, a one-pole DAMP each, SIZE the lines'

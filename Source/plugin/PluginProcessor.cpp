@@ -92,6 +92,10 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         f((id + "_tune").toRawUTF8(), (nm + " Tune").toRawUTF8(), -12.0f, 12.0f, 0.0f, 1.0f, "st");
         f((id + "_decay").toRawUTF8(), (nm + " Decay").toRawUTF8(), 0.0f, 1.0f, 0.5f);
         f((id + "_tone").toRawUTF8(), (nm + " Tone").toRawUTF8(), 0.0f, 1.0f, 0.5f);
+        pct((id + "_snap").toRawUTF8(), (nm + " Snap").toRawUTF8(), 0.0f);
+        pct((id + "_shape").toRawUTF8(), (nm + " Shape").toRawUTF8(), 0.5f);
+        pct((id + "_layer").toRawUTF8(), (nm + " Layer").toRawUTF8(), 0.0f);
+        pct((id + "_gate").toRawUTF8(), (nm + " Gate").toRawUTF8(), 0.0f);
     }
     // the break and the mix
     v.push_back(std::make_unique<AudioParameterInt>(ParameterID{"b_index", 1}, "Break", 0, 127, 0));
@@ -164,9 +168,11 @@ Processor::Processor()
         addBreak(std::move(b));
     }
     publishBreaks();
-    static const int PD[kPads] = {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32, lbx::PF_DUB, lbx::PF_REV, lbx::PF_FRZ, lbx::PF_GAT,
-                                  lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI, lbx::PF_KIL, lbx::PF_KBR};
-    for (int i = 0; i < kPads; ++i) { padFn[i].store((uint8_t)PD[i]); padLatch[i] = i >= 7; }   // X2 X4 TRI KIL KBR latch, as the FM-1's
+    // the FM-1's FLEXOR LAYOUT (R8 R16 R32 DUB ARP(RISE) TRI X4 X2 ..., CHS KIL), GATE and KILL BREAK where its second ARP
+    // and its REC were; TRI X4 X2 CHS KIL KBR latch, as on the FM-1
+    static const int PD[kPads] = {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32, lbx::PF_DUB, lbx::PF_RISE, lbx::PF_TRI, lbx::PF_X4,
+                                  lbx::PF_X2, lbx::PF_GAT, lbx::PF_CHS, lbx::PF_KIL, lbx::PF_KBR};
+    for (int i = 0; i < kPads; ++i) { padFn[i].store((uint8_t)PD[i]); padLatch[i] = (i >= 5 && i <= 7) || i >= 9; }
     lbx::defaultPatterns(model);
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
     auto g = [&](const char* id) { return params.getRawParameterValue(id); };
@@ -181,6 +187,8 @@ Processor::Processor()
         more[id] = g(id);
     for (int i = 1; i <= 4; ++i)
         for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
+    for (auto d : {"s", "h", "c"})
+        for (auto sfx : {"_snap", "_shape", "_layer", "_gate"}) { String id = String(d) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
@@ -251,6 +259,8 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     for (int d = 0; d < 3; ++d) {
         lbx::DrumParams dp;
         dp.level = v(raw.d[d][0]); dp.tune = v(raw.d[d][1]); dp.decay = v(raw.d[d][2]); dp.tone = v(raw.d[d][3]);
+        static const char* LAB[3][4] = {{"s_snap", "s_shape", "s_layer", "s_gate"}, {"h_snap", "h_shape", "h_layer", "h_gate"}, {"c_snap", "c_shape", "c_layer", "c_gate"}};
+        dp.snap = mv(LAB[d][0]); dp.shape = mv(LAB[d][1]); dp.layer = mv(LAB[d][2]); dp.gate = mv(LAB[d][3]);
         engine.setDrum(d, dp);
     }
     lbx::MixParams m;
@@ -456,7 +466,20 @@ lbx::DrumParams Processor::currentDrum(int d) const {
     lbx::DrumParams p;
     p.level = params.getRawParameterValue(id + "_level")->load(); p.tune = params.getRawParameterValue(id + "_tune")->load();
     p.decay = params.getRawParameterValue(id + "_decay")->load(); p.tone = params.getRawParameterValue(id + "_tone")->load();
+    p.snap = params.getRawParameterValue(id + "_snap")->load(); p.shape = params.getRawParameterValue(id + "_shape")->load();
+    p.layer = params.getRawParameterValue(id + "_layer")->load(); p.gate = params.getRawParameterValue(id + "_gate")->load();
     return p;
+}
+void Processor::applyDrumPreset(int d, int i) {
+    int n;
+    const lbx::DrumPreset* P = lbx::drumPresets(d, n);
+    if (d < 0 || d > 2 || i < 0 || i >= n) return;
+    static const char* N[3] = {"s", "h", "c"};
+    String id(N[d]);
+    const auto& q = P[i];
+    auto set = [&](const char* sfx, float x) { if (auto* pr = params.getParameter(id + sfx)) pr->setValueNotifyingHost(pr->convertTo0to1(x)); };
+    set("_level", q.level); set("_tune", q.tune); set("_decay", q.decay); set("_tone", q.tone);
+    set("_snap", q.snap); set("_shape", q.shape); set("_layer", q.layer); set("_gate", q.gate);
 }
 
 void Processor::applyKickPreset(int i) {

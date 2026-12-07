@@ -47,6 +47,7 @@ public:
     lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
     void commit(int i);
     void applyKickPreset(int i);
+    void applyDrumPreset(int d, int i);   // 0 snare, 1 hat, 2 clap; lbx::drumPresets
     lbx::KickParams currentKick() const;            // the kick as its knobs are now (the screen's pictures)
     lbx::DrumParams currentDrum(int d) const;       // 0 snare, 1 hat, 2 clap
     float param(const char* id) const { return params.getRawParameterValue(id)->load(); }

@@ -13,6 +13,7 @@
 #include "Breaks.h"
 #include "Chaos.h"
 #include "Fx.h"
+#include "Arp.h"
 #include "Drums.h"
 #include "Kick.h"
 #include <array>
@@ -126,15 +127,17 @@ inline float bmGain(float db) { return db <= -29.9f ? 0.0f : std::pow(10.0f, db 
 // the black keys' functions (the FM-1's, by their short names): a bit each in Engine's live masks
 enum PadFn {
     PF_NONE, PF_R8, PF_R16, PF_R32, PF_REV, PF_HLF, PF_FRZ, PF_GAT, PF_VNL, PF_DUB, PF_RND,
-    PF_KIL, PF_KBR, PF_X2, PF_X4, PF_TRI, PF_BMX, PF_CHS, PF_N
+    PF_KIL, PF_KBR, PF_X2, PF_X4, PF_TRI, PF_BMX, PF_CHS,
+    PF_RISE, PF_DIVE, PF_RADIO, PF_JET, PF_PAN, PF_BOOM, PF_N
 };
 inline const char* padShort(int f) {
-    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX", "CHS"};
+    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX", "CHS", "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 inline const char* padLong(int f) {
     static const char* N[PF_N] = {"NOTHING", "ROLL 1/8", "ROLL 1/16", "ROLL 1/32", "REVERSE", "HALF SPEED", "FREEZE", "GATE", "VINYL STOP",
-                                  "DUB ECHO", "RANDOM SLICES", "KILL KICK", "KILL BREAK", "KICKS X2", "KICKS X4", "KICKS TRIPLETS", "BREAK MIX ON", "CHAOS ON / OFF"};
+                                  "DUB ECHO", "RANDOM SLICES", "KILL KICK", "KILL BREAK", "KICKS X2", "KICKS X4", "KICKS TRIPLETS", "BREAK MIX ON", "CHAOS ON / OFF",
+                                  "RISE", "DIVE", "RADIO", "JET", "PAN", "BOOM"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 constexpr uint32_t pfBit(int f) { return 1u << f; }
@@ -184,6 +187,7 @@ public:
         fltK = 1.0f - std::exp(-1.0f / (0.015f * fs));
         gateK = 1.0f - std::exp(-1.0f / (0.0015f * fs));
         dub.prepare(fs);
+        arp.prepare(fs);
         running = false;
         nEv = 0;
     }
@@ -532,6 +536,8 @@ private:
                 bufL[(size_t)(i + j)] *= gateG; bufR[(size_t)(i + j)] *= gateG;
             }
         }
+        // the ARP's effects on the break (RISE DIVE RADIO JET PAN BOOM), as their keys hold them
+        arp.run(bufL.data() + i, bufR.data() + i, m, arpOn, per);
         // DUB: the break thrown into the echo (3/16) while held, its tail ringing on
         dub.run(bufL.data() + i, bufR.data() + i, m, dubNow ? 1.0f : 0.0f, (float)(3.0 / per));
     }
@@ -555,6 +561,8 @@ private:
         kbNow = killBreak.load() || has(PF_KBR);
         revNow = has(PF_REV); gatNow = has(PF_GAT); dubNow = has(PF_DUB); rndNow = has(PF_RND); bmxNow = has(PF_BMX);
         x2Now = has(PF_X2); x4Now = has(PF_X4); chsNow = has(PF_CHS);
+        arpOn = 0;
+        for (int a = 0; a < AX_N; ++a) if (has(PF_RISE + a)) arpOn |= 1u << a;
         { ChaosParams cp; chaosHeard.store(chaosNow(cp)); }
         // HALF SPEED: what plays runs on at half its speed (none: the break from where the loop is), the steps quiet
         if (on & pfBit(PF_HLF)) { halfNow = true; brk.rampSpeed(0.5f, 0.002f * fs); if (brk.voicePos() < 0 && running) brk.play((int)std::floor(pos)); }
@@ -601,6 +609,8 @@ private:
     double frzAt = -1, frzPos = 0, triAt = -1;
     float gateG = 1, gateK = 0.01f;
     DubDelay dub;
+    ArpBank arp;
+    uint32_t arpOn = 0;
     bool xbOn = false;
     static constexpr int kEv = 96;
     Ev ev[kEv];

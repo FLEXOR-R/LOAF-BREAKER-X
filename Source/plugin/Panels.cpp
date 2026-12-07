@@ -1040,8 +1040,10 @@ void BreakMixView::paint(Graphics& g) {
 
 int64 DrumPreview::signature() {
     auto p = proc.currentDrum(d);
-    return (int64)(p.level * 1000) * 1000003 + (int64)(p.tune * 100) * 10007 + (int64)(p.decay * 1000) * 101 +
-           (int64)(p.tone * 1000) + (int64)(pointer_sized_int)proc.sampleAt(d + 1) + getWidth();
+    int64 h = 1469598103934665603LL;
+    auto* b = reinterpret_cast<const uint8*>(&p);
+    for (size_t i = 0; i < sizeof p; ++i) h = (h ^ b[i]) * 1099511628211LL;
+    return h + (int64)(pointer_sized_int)proc.sampleAt(d + 1) + getWidth();
 }
 void DrumPreview::paint(Graphics& g) {
     int64 s = signature();
@@ -1239,6 +1241,20 @@ Box* drumBox(Processor& p, int d, int w, int h) {
     auto ks = std::make_shared<std::vector<Knob*>>();
     for (auto [suffix, name, bip] : {std::tuple{"_level", "LEVEL", false}, std::tuple{"_tune", "TUNE", true}, std::tuple{"_decay", "DECAY", false}, std::tuple{"_tone", "TONE", false}})
         ks->push_back(b->add(new Knob(p, (id + suffix).toRawUTF8(), name, C[d], bip)));
+    // the lab: SNAP, SHAPE and LAYER (named for the drum), GATE
+    auto lab = std::make_shared<std::vector<Knob*>>();
+    lab->push_back(b->add(new Knob(p, (id + "_snap").toRawUTF8(), "SNAP", C[d], false)));
+    lab->push_back(b->add(new Knob(p, (id + "_shape").toRawUTF8(), lbx::drumShapeName(d), C[d], false)));
+    lab->push_back(b->add(new Knob(p, (id + "_layer").toRawUTF8(), lbx::drumLayerName(d), C[d], false)));
+    auto* gk = b->add(new Knob(p, (id + "_gate").toRawUTF8(), "GATE", C[d], false));
+    std::string gid = (id + "_gate").toStdString();
+    gk->valueFn = [&p, gid] { float g = pnl::get(p, gid.c_str()); return g <= 0 ? String("OFF") : String(roundToInt(lbx::drumGateMs(g))) + " ms"; };
+    lab->push_back(gk);
+    auto* preset = b->add(new Selector());
+    preset->label = "PRESET"; preset->labelW = 54;
+    auto pi = std::make_shared<int>(0);
+    preset->text = [d, pi] { int n; return String(lbx::drumPresets(d, n)[*pi].name); };
+    preset->step = [&p, d, pi](int dd, bool) { int n; lbx::drumPresets(d, n); *pi = ((*pi + dd) % n + n) % n; p.applyDrumPreset(d, *pi); };
     auto* load = b->add(new TextButton("LOAD A SAMPLE"));
     auto* synth = b->add(new TextButton("SYNTH"));
     auto chooser = std::make_shared<std::unique_ptr<FileChooser>>();
@@ -1248,13 +1264,15 @@ Box* drumBox(Processor& p, int d, int w, int h) {
                                 [&p, d](const FileChooser& fc) { if (fc.getResult().existsAsFile()) p.importSample(d + 1, fc.getResult()); });
     };
     synth->onClick = [&p, d] { p.clearSample(d + 1); };
-    b->layout = [pic, ks, load, synth](Box& bx) {
-        int kh = 80, kw = 70;
-        pic->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 6);
-        place(*ks, 0, bx.getHeight() - kh, kw, kh);
+    b->layout = [pic, ks, lab, preset, load, synth](Box& bx) {
+        int kh = 80, kw = 70, y2 = bx.getHeight() - kh, y1 = y2 - kh - 4;
+        pic->setBounds(0, 34, bx.getWidth(), y1 - 40);
+        preset->setBounds(0, 0, 260, 28);
+        place(*ks, 0, y1, kw, kh);
+        place(*lab, 0, y2, kw, kh);
         int x = 4 * kw + 8;
-        load->setBounds(x, bx.getHeight() - kh + 8, bx.getWidth() - x, 30);
-        synth->setBounds(x, bx.getHeight() - kh + 44, bx.getWidth() - x, 30);
+        load->setBounds(x, y1 + 8, bx.getWidth() - x, 30);
+        synth->setBounds(x, y1 + 44, bx.getWidth() - x, 30);
     };
     b->setSize(w, h);
     return b;
@@ -1666,6 +1684,6 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     static const char* DT[3] = {"SNARE", "HAT", "CLAP"};
     static const Colour DC[3] = {th::snare, th::hat, th::clap};
     for (int d = 0; d < 3; ++d)
-        if (id == DN[d]) { col = DC[d]; title = DT[d]; return std::unique_ptr<Component>(drumBox(p, d, 470, 290)); }
+        if (id == DN[d]) { col = DC[d]; title = DT[d]; return std::unique_ptr<Component>(drumBox(p, d, 470, 400)); }
     return nullptr;
 }

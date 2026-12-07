@@ -23,6 +23,10 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **The drums' lab** (a drum's name opens it): PRESET (909, DNB TIGHT, ROLLER, FAT, AMEN SNAP, CROSS, GABBER for the
+  snare; 909, TIGHT, METAL, DNB, HISS for the hat; 909, TIGHT, BIG, CROSS for the clap), SNAP (a crack on the hit),
+  the snare's DROP, the hat's METAL, the clap's SPREAD; a CLAP in the snare, NOISE on the hat, a BODY under the clap;
+  GATE (cut after 20-400 ms).
 - **FX** (the FX button in MIX): four slots, each REVERB (SIZE, DAMP, PRE-DELAY), DELAY (on the tempo, ping-pong:
   TIME 1/16 to 3/4, FEEDBACK, TONE), FILTER (CUTOFF, RESO, MOVE over two bars), PHASER, CHORUS or COMP (THRESHOLD,
   RATIO, RELEASE, made up by half), on the BREAK, the DRUMS, the KICK (stereo then) or the whole MIX before the
@@ -39,7 +43,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
 - **Black keys**: twelve keys under the sequencer, each a LOAF BREAKER function picked by a right click: R8 R16
   R32 (rolls), REV, HLF (half speed, the break crawls on), FRZ (the place frozen), GAT, VNL (vinyl stop), DUB (a 3/16
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,
-  triplets), CHS (CHAOS on / off). Each held, or latched (a press on, a press off: X2 X4 TRI KIL KBR to start); MIDI notes 16-27 hold keys
+  triplets), CHS (CHAOS on / off), and the ARP's effects on the break: RISE (a highpass climbing over a bar,
+  back over a quarter once let go), DIVE, RADIO, JET, PAN, BOOM. Each held, or latched (a press on, a press off: TRI X4
+  X2 CHS KIL KBR to start; the keys as the FM-1's FLEXOR LAYOUT); MIDI notes 16-27 hold keys
   1-12 from the DAW. With the break's DJ filter and the DUCK.
 - **Clean at any speed**: breaks are read through a windowed sinc whose cutoff follows the speed (sped up or pitched
   up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a
