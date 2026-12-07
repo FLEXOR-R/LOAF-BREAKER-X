@@ -1,0 +1,26 @@
+name: Diag
+on:
+  push:
+    branches: [diag]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq valgrind > /dev/null
+      - run: |
+          c++ --version | head -1; ldd --version | head -1; grep -m1 "model name" /proc/cpuinfo
+          grep -o -w -E "fma|avx2|avx512f" /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+          cat > k.cpp <<'X'
+          #include "engine/Kick.h"
+          #include <cstdio>
+          #include <vector>
+          using namespace lbx;
+          int main(){ for(int t=0;t<DT_N;t++){ Kick k; k.prepare(48000); KickParams kp; kp.tune=297.3f; kp.drop=0; kp.decayMs=3000; kp.drive=1; kp.disto=1; kp.type=t; kp.tone=1; kp.click=0; kp.punch=0;
+           k.setParams(kp); k.trigger(1); std::vector<float> x(24000,0.0f); k.render(x.data(),(int)x.size()); double s=0; for(size_t i=8000;i<16192;i++) s+=x[i]*(double)(i%97); printf("%d %.9f %.9f %.9f\n",t,s,x[9000],x[9001]); }
+           Down<4> d; printf("h %.12f %.12e\n", d.h[63], d.h[0]); printf("sin %.17g exp %.9g tanh %.17g\n", std::sin(60.123), (double)std::exp(-0.3f), std::tanh(2.5)); }
+          X
+          c++ -O2 -std=c++20 -ISource k.cpp -o k && ./k
+          echo "== valgrind"; valgrind -q ./k
+          echo "== no avx512"; GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX512F_Usable,-AVX512F ./k
+          echo "== no fma avx2"; GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2_Usable,-FMA_Usable,-AVX2,-FMA,-AVX512F ./k
