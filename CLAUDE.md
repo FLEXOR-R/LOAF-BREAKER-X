@@ -40,7 +40,8 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap. Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
+kickeq disto sub cross duck filter snare hat clap master (MasterView: the short-term loudness and the limiter's
+reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
 envelope over the kick, DUCK's, the DJ filter's response), DrumPreview. KickEditor (1236 x 736): THE KICK, PITCH,

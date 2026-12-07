@@ -789,6 +789,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("cross", "CROSS", th::kick);
     chip("filter", "FILTER", th::accent);
     chip("filter2", "CURVE", th::accent);
+    chip("master", "MASTER", th::accent);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -1036,7 +1037,8 @@ void Main::resized() {
         for (int q = 0; q < 4; ++q) drumKnobs[d * 4 + q]->setBounds(dx + 78 + q * 54, top + 38 + d * 70, 52, 70);
     }
     int mx = dx + 312;
-    for (int i = 0; i < 3; ++i) chips[5 + i]->setBounds(mx + 70 + i * 74, top + 8, 70, 26);
+    for (int i = 0; i < 3; ++i) chips[5 + i]->setBounds(mx + 58 + i * 52, top + 8, 50, 26);
+    chips[9]->setBounds(mx + 58 + 3 * 52, top + 8, 60, 26);   // MASTER
     for (int i = 0; i < mixKnobs.size(); ++i) {
         int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
         mixKnobs[i]->setBounds(mx + 6 + col * 66, top + 42 + row * 100, 62, 96);

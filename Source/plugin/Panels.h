@@ -146,6 +146,17 @@ private:
     juce::int64 signature() override;
 };
 
+// the master over the last 30 seconds: the loudness (short-term) and what the limiter takes off, its true peak
+class MasterView : public juce::Component, private juce::Timer {
+public:
+    explicit MasterView(Processor& p) : proc(p) { startTimerHz(10); }
+    void paint(juce::Graphics&) override;
+private:
+    void timerCallback() override;
+    Processor& proc;
+    std::vector<float> lufs, gr;   // a point every 100 ms
+};
+
 // a drum drawn (the synthesis or its sample)
 class DrumPreview : public Curve {
 public:

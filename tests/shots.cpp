@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
     p->engine.nextPattern.store(7);
     play(*p, head, 2.0);
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});

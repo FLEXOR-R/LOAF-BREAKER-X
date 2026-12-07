@@ -573,6 +573,63 @@ void HarmBars::mouseDrag(const MouseEvent& e) {
     repaint();
 }
 
+// ---- the master ----
+
+void MasterView::timerCallback() {
+    lufs.push_back(proc.lufsS.load());
+    gr.push_back(Decibels::gainToDecibels(jmax(1e-3f, proc.engine.limitGain.load())));
+    if (lufs.size() > 300) { lufs.erase(lufs.begin()); gr.erase(gr.begin()); }
+    repaint();
+}
+void MasterView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto a = r.reduced(10, 8).withTrimmedLeft(26).withTrimmedBottom(14).withTrimmedRight(110);
+    auto yL = [&](float l) { return a.getBottom() - jlimit(0.0f, 1.0f, (l + 36.0f) / 36.0f) * a.getHeight(); };   // -36 .. 0 LUFS
+    g.setFont(th::font(11, 1));
+    for (int l = -36; l <= 0; l += 6) {
+        g.setColour(th::line); g.fillRect(a.getX(), yL((float)l), a.getWidth(), 1.0f);
+        g.setColour(th::dim); g.drawText(String(l), (int)a.getX() - 26, (int)yL((float)l) - 6, 22, 12, Justification::centredRight, false);
+    }
+    for (int s = 0; s <= 30; s += 5) {
+        float x = a.getRight() - a.getWidth() * (float)s / 30.0f;
+        g.setColour(th::dim);
+        g.drawText(s ? "-" + String(s) + " s" : String("NOW"), (int)x - 20, (int)a.getBottom() + 1, 40, 12, Justification::centred, false);
+    }
+    float dx = a.getWidth() / 300.0f;
+    float x0 = a.getRight() - dx * (float)lufs.size();
+    // what the limiter took off: red from the top, 1 dB a tenth of the height
+    for (size_t i = 0; i < gr.size(); ++i)
+        if (gr[i] < -0.05f) {
+            g.setColour(th::kick.withAlpha(0.8f));
+            g.fillRect(x0 + dx * (float)i, a.getY(), dx + 0.5f, jmin(a.getHeight(), -gr[i] * a.getHeight() * 0.1f));
+        }
+    Path p;
+    bool started = false;
+    for (size_t i = 0; i < lufs.size(); ++i) {
+        if (lufs[i] < -60) { started = false; continue; }
+        float x = x0 + dx * (float)i, y = yL(lufs[i]);
+        if (!started) { p.startNewSubPath(x, y); started = true; } else p.lineTo(x, y);
+    }
+    g.setColour(th::accent);
+    g.strokePath(p, PathStrokeType(2.0f));
+    // the figures, large, at the right
+    auto fig = getLocalBounds().toFloat().removeFromRight(104).reduced(4, 10);
+    auto row = [&](const char* name, float v, const char* unit, Colour c) {
+        g.setColour(th::dim); g.setFont(th::font(11, 1));
+        g.drawText(name, fig.removeFromTop(13), Justification::centredLeft, false);
+        g.setColour(c); g.setFont(th::font(22, 2));
+        g.drawText(v > -98 ? String(v, 1) + " " + unit : String("-"), fig.removeFromTop(26), Justification::centredLeft, false);
+        fig.removeFromTop(4);
+    };
+    float tp = proc.lufsTP.load(), lg = Decibels::gainToDecibels(jmax(1e-3f, proc.engine.limitGain.load()));
+    row("SHORT-TERM", proc.lufsS.load(), "LUFS", th::accent);
+    row("INTEGRATED", proc.lufsI.load(), "LUFS", th::ink);
+    row("TRUE PEAK", tp, "dBTP", tp > -0.1f ? th::kick : th::ink);
+    row("LIMITER", lg, "dB", lg < -0.05f ? th::kick : th::dim);
+}
+
 // ---- a drum ----
 
 int64 DrumPreview::signature() {
@@ -953,6 +1010,22 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
     if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "master") {
+        col = th::accent; title = "MASTER  -  LOUDNESS AND LIMITER, THE LAST 30 SECONDS";
+        auto* b = new Box();
+        auto* view = b->add(new MasterView(p));
+        auto ks = std::make_shared<std::vector<Knob*>>();
+        knobRow(*b, p, {{"m_kick", "KICK", false}, {"m_drums", "DRUMS", false}, {"b_level", "BREAK", false}, {"master", "MASTER", false}}, th::accent, *ks);
+        auto* reset = b->add(new TextButton("INTEGRATED AGAIN"));
+        reset->onClick = [&p] { p.loudReset.store(true); };
+        b->layout = [view, ks, reset](Box& bx) {
+            view->setBounds(0, 0, bx.getWidth(), bx.getHeight() - 90);
+            place(*ks, 0, bx.getHeight() - 82, 72, 82);
+            reset->setBounds(4 * 72 + 16, bx.getHeight() - 60, bx.getWidth() - 4 * 72 - 16, 32);
+        };
+        b->setSize(660, 330);
+        return std::unique_ptr<Component>(b);
+    }
     static const char* DN[3] = {"snare", "hat", "clap"};
     static const char* DT[3] = {"SNARE", "HAT", "CLAP"};
     static const Colour DC[3] = {th::snare, th::hat, th::clap};
