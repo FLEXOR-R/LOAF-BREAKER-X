@@ -419,6 +419,8 @@ int main(int argc, char** argv) {
         rb.roles.fill(0);
         Transport h120 = host; h120.bpm = 120;
         double p16 = fs * 60.0 / 120.0 / 4.0;
+        ChaosParams chp;   // CHAOS for runLive (off)
+        bool chKey = false;
         auto runLive = [&](const char* brkLane, uint32_t mask, int fromStep, int toStep, std::vector<float>& out, const char* kickLane = nullptr) {
             auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
@@ -426,7 +428,7 @@ int main(int argc, char** argv) {
             if (kickLane) lane(p, L_KICK, kickLane);
             g->queue.push(0, p); g->wantBreak.store(&rb);
             KickParams k = dry; k.decayMs = 8; k.tune = 400; g->setKick(k);
-            MixParams m = quiet; m.master = 0.5f; m.duck = 0; g->setMix(m);
+            MixParams m = quiet; m.master = 0.5f; m.duck = 0; m.chaos = chp; m.chaosOnKey = chKey; g->setMix(m);
             Transport t = h120;
             out.clear();
             for (int b = 0; b < (int)(p16 * 32 / 256); ++b) {
@@ -485,6 +487,66 @@ int main(int argc, char** argv) {
         int k0 = kicks(0), kx2 = kicks(pfBit(PF_X2)), kx4 = kicks(pfBit(PF_X4)), ktri = kicks(pfBit(PF_TRI)), kkil = kicks(pfBit(PF_KIL));
         std::printf("kicks in 2 bars: %d, X2 %d, X4 %d, TRI %d, KIL %d\n", k0, kx2, kx4, ktri, kkil);
         CHECK(k0 == 2 && kx2 == 4 && kx4 == 32 && ktri == 24 && kkil == 0, "the kick keys miscount");
+
+        // CHAOS on the ramp with roles (a kick every 4th slice, a snare 2 after, hats between): every step another slice of
+        // its own role, as chaosAt says; TARGET SNARES the snares alone; the CHS key; the rolls; the same every loop
+        for (int sl = 0; sl < 32; ++sl) rb.roles[(size_t)sl] = sl % 4 == 0 ? R_K : sl % 4 == 2 ? R_S : R_H;
+        auto played = [&](const std::vector<float>& o, int st) { return (int)std::floor(where(o, st + 0.3) + 0.15f); };
+        auto movedBy = [&](const std::vector<float>& o, bool& sameRole, bool& asSaid, const ChaosParams& c) {
+            int n = 0; sameRole = asSaid = true;
+            for (int st = 1; st < 31; ++st) {
+                int got = played(o, st);
+                if (got != st) ++n;
+                if (got < 0 || got > 31 || rb.roles[(size_t)got] != rb.roles[(size_t)st]) sameRole = false;
+                if (c.amount > 0 && got != chaosAt(c, rb.roles.data(), 32, st, st, 32, 0).slice) asSaid = false;
+            }
+            return n;
+        };
+        bool sr, as, sr2, as2;
+        chp = ChaosParams(); chp.amount = 1; chp.rev = 0; chp.rolls = 0; chp.seed = 7;
+        runLive(loop, 0, 0, 0, x);
+        int cAll = movedBy(x, sr, as, chp);
+        chp.target = CT_SNARES;
+        runLive(loop, 0, 0, 0, x);
+        int cSn = 0, cOther = 0;
+        for (int st = 1; st < 31; ++st) (played(x, st) != st ? (st % 4 == 2 ? cSn : cOther) : cSn) += played(x, st) != st;
+        movedBy(x, sr2, as2, chp);
+        chp.target = CT_ALL;
+        runLive(loop, pfBit(PF_CHS), 0, 32, x);   // ALWAYS: CHS mutes it
+        int cMuted = movedBy(x, sr2, as2, chp);
+        ChaosParams zero; zero.amount = 0; chp = zero;
+        runLive(loop, pfBit(PF_CHS), 0, 32, x);   // AMOUNT 0: CHS plays it at 40 %
+        int cKey = 0;
+        for (int st = 1; st < 31; ++st) cKey += played(x, st) != st;
+        chp.amount = 0.5f; chKey = true;
+        runLive(loop, 0, 0, 32, x);               // ON THE KEY, not held: nothing
+        int cKeyOff = 0;
+        for (int st = 1; st < 31; ++st) cKeyOff += played(x, st) != st;
+        chKey = false;
+        // the rolls: a hat step twice (its slice again half way), a snare's three times
+        chp = ChaosParams(); chp.amount = 1; chp.rev = 0; chp.rolls = 1; chp.target = CT_NO_KICK;
+        runLive(loop, 0, 0, 0, x);
+        ChaosHit hh = chaosAt(chp, rb.roles.data(), 32, 5, 5, 32, 0), hs = chaosAt(chp, rb.roles.data(), 32, 6, 6, 32, 0);
+        float rh = where(x, 5.75) - (float)hh.slice, rs = where(x, 6.8) - (float)hs.slice;
+        // the same every loop without EVOLVE, another with EVOLVE every loop
+        ChaosParams ev; ev.amount = 0.6f; ev.seed = 3;
+        int same = 0, diff = 0;
+        for (int st = 0; st < 32; ++st) {
+            same += chaosAt(ev, rb.roles.data(), 32, st, st, 32, chaosEpoch(ev, 0)).slice == chaosAt(ev, rb.roles.data(), 32, st, st, 32, chaosEpoch(ev, 5)).slice;
+            ev.evolve = 1;
+            diff += chaosAt(ev, rb.roles.data(), 32, st, st, 32, chaosEpoch(ev, 0)).slice != chaosAt(ev, rb.roles.data(), 32, st, st, 32, chaosEpoch(ev, 1)).slice;
+            ev.evolve = 0;
+        }
+        std::printf("CHAOS: AMOUNT 100 moved %d of 30 steps (%s, %s); SNARES %d snares, %d others; CHS muting %d, CHS from 0 %d, ON KEY unheld %d;"
+                    " a hat roll %.2f, a snare's %.2f; loops alike %d of 32, EVOLVE changed %d\n",
+                    cAll, sr ? "each its role" : "ROLES MIXED", as ? "as drawn" : "NOT AS DRAWN", cSn, cOther, cMuted, cKey, cKeyOff, rh, rs, same, diff);
+        CHECK(cAll >= 28 && sr && as, "CHAOS didn't swap within the roles as drawn");
+        CHECK(cSn >= 6 && cOther == 0, "TARGET SNARES touched others (%d)", cOther);
+        CHECK(cMuted == 0 && cKey >= 6 && cKeyOff == 0, "the CHS key isn't right");
+        CHECK(hh.kind & CH_ROLL && hs.kind & CH_ROLL && hh.rat == 2 && hs.rat == 3 && std::fabs(rh - 0.25f) < 0.12f && std::fabs(rs - 0.13f) < 0.12f,
+              "CHAOS's rolls (%.2f, %.2f)", rh, rs);
+        CHECK(same == 32 && diff > 8, "CHAOS isn't the same every loop, or EVOLVE changes nothing");
+        rb.roles.fill(0);
     }
 
     // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies

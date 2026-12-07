@@ -23,10 +23,15 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **CHAOS** (the CHAOS button by BREAK MIX): the break varied, each step another slice of its own role (a snare for
+  a snare), turned round or rolled; AMOUNT, REVERSE, ROLLS, SEED; EVOLVE (the same every loop, or a new variation every
+  1, 2, 4, 8 loops, counted from the DAW's position: the same in every playback); TARGET (ALL, NO KICK, SNARES, HATS);
+  WHERE (EVERYWHERE, EVEN BARS, LAST BEAT, LAST BAR, OFFBEATS); heard ALWAYS or ON THE CHS KEY. Its window draws each
+  step as it will play.
 - **Black keys**: twelve keys under the sequencer, each a LOAF BREAKER function picked by a right click: R8 R16
   R32 (rolls), REV, HLF (half speed, the break crawls on), FRZ (the place frozen), GAT, VNL (vinyl stop), DUB (a 3/16
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,
-  triplets). Each held, or latched (a press on, a press off: X2 X4 TRI KIL KBR to start); MIDI notes 16-27 hold keys
+  triplets), CHS (CHAOS on / off). Each held, or latched (a press on, a press off: X2 X4 TRI KIL KBR to start); MIDI notes 16-27 hold keys
   1-12 from the DAW. With the break's DJ filter and the DUCK.
 - **Clean at any speed**: breaks are read through a windowed sinc whose cutoff follows the speed (sped up or pitched
   up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a

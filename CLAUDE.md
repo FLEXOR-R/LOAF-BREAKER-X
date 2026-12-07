@@ -40,7 +40,7 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap master (MasterView: the short-term loudness and the limiter's
+kickeq disto sub cross duck filter snare hat clap master brkmix chaos (MasterView: the short-term loudness and the limiter's
 reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
@@ -70,6 +70,17 @@ The processor: `padFn[12]` / `padLatch[12]` (R8 R16 R32 DUB REV FRZ GAT X2 X4 TR
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
+
+CHAOS (7 Dec 2026, the FM-1's HOME › CHAOS / CHAOS+, rethought): Source/engine/Chaos.h `chaosAt` (a pure function: the
+seed, the epoch, the step's place in the break lane hashed, `chHash`, never rng: another slice of the same role, S then
+K then H, none: another without; REVERSE and ROLLS as shares of AMOUNT; rolls x3 a snare, x2 the others), TARGET
+(CT_*), WHERE (CW_*), EVOLVE (`chaosEpoch`: the loops from the host's own position, k / the break lane's length, so the
+same in every playback). Engine.h applies it in onStep after RANDOM (not on a HOLD), `chaosNow` (AMOUNT 0: the CHS key
+plays it at 40 %; ALWAYS: CHS mutes it; ON THE KEY: CHS plays it), `chaosLoops` / `chaosHeard` for the window.
+Parameters c_amt c_rev c_rolls c_seed c_evolve c_target c_where c_mode; the window `chaos` (ChaosView: the pattern
+playing's break lane, each step's slice as chaosAt gives it, its role's colour, the old slice, ◀ reversed, dots the
+rolls; the B. lanes' slice by FOLLOW / FIRST), its chip after BREAK MIX. lbx_render: every step within its role and
+as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOLVE.
 
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").

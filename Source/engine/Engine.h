@@ -11,6 +11,7 @@
 // (whole patterns, copied between blocks): the audio thread never waits for anything.
 #pragma once
 #include "Breaks.h"
+#include "Chaos.h"
 #include "Drums.h"
 #include "Kick.h"
 #include <array>
@@ -109,6 +110,9 @@ struct MixParams {
     // BREAK MIX: the break's own kicks, snares, hats louder or quieter (dB; -30 off), and when (BM_*)
     float bmKick = 0, bmSnare = 0, bmHat = 0;
     int bmActive = 0;
+    // CHAOS (Chaos.h): heard always, or only on the CHS key (chaosOnKey)
+    ChaosParams chaos;
+    bool chaosOnKey = false;
 };
 enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
 inline const char* bmActiveName(int i) {
@@ -120,15 +124,15 @@ inline float bmGain(float db) { return db <= -29.9f ? 0.0f : std::pow(10.0f, db 
 // the black keys' functions (the FM-1's, by their short names): a bit each in Engine's live masks
 enum PadFn {
     PF_NONE, PF_R8, PF_R16, PF_R32, PF_REV, PF_HLF, PF_FRZ, PF_GAT, PF_VNL, PF_DUB, PF_RND,
-    PF_KIL, PF_KBR, PF_X2, PF_X4, PF_TRI, PF_BMX, PF_N
+    PF_KIL, PF_KBR, PF_X2, PF_X4, PF_TRI, PF_BMX, PF_CHS, PF_N
 };
 inline const char* padShort(int f) {
-    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX"};
+    static const char* N[PF_N] = {"-", "R8", "R16", "R32", "REV", "HLF", "FRZ", "GAT", "VNL", "DUB", "RND", "KIL", "KBR", "X2", "X4", "TRI", "BMX", "CHS"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 inline const char* padLong(int f) {
     static const char* N[PF_N] = {"NOTHING", "ROLL 1/8", "ROLL 1/16", "ROLL 1/32", "REVERSE", "HALF SPEED", "FREEZE", "GATE", "VINYL STOP",
-                                  "DUB ECHO", "RANDOM SLICES", "KILL KICK", "KILL BREAK", "KICKS X2", "KICKS X4", "KICKS TRIPLETS", "BREAK MIX ON"};
+                                  "DUB ECHO", "RANDOM SLICES", "KILL KICK", "KILL BREAK", "KICKS X2", "KICKS X4", "KICKS TRIPLETS", "BREAK MIX ON", "CHAOS ON / OFF"};
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 constexpr uint32_t pfBit(int f) { return 1u << f; }
@@ -151,6 +155,8 @@ public:
     PatternQueue queue;
     // read by the UI thread
     std::atomic<int> patStep{-1}, patternNow{0};
+    std::atomic<long> chaosLoops{0};   // the break lane's loops so far (CHAOS's EVOLVE; the window reads it)
+    std::atomic<bool> chaosHeard{false};
     std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170}, limitGain{1};
     std::atomic<int> crossHits{0};   // kicks CROSS lowered (the window flashes)
     // outputs of their own (the DAW's mixer): 0 kick, 1 drums, 2 break; an element sent there leaves the main mix
@@ -436,19 +442,32 @@ private:
         if (rndNow && sl >= 0) sl = (int)((rng.next() * 0.5f + 0.5f) * (float)ns) % ns;   // RANDOM: any slice
         if (hold && atStart) { if (fx) brk.fxNow(fx, stepLen); return; }
         if (hold) sl = loopSlice;   // (coming in mid-step on a HOLD: the loop's own)
+        int rat = std::max<int>(1, src->rat);
+        bool chRev = false;
+        if (!hold && !rndNow && b) {   // CHAOS: another slice of its role, turned round, rolled (the same every loop)
+            ChaosParams cp;
+            if (chaosNow(cp)) {
+                int bl = std::max<int>(1, P.len[L_BREAK]);
+                long loops = k >= 0 ? k / bl : -((-k + bl - 1) / bl);   // from the host's own position: the same in every playback
+                chaosLoops.store(loops);
+                ChaosHit h = chaosAt(cp, b->roles.data(), ns, sl, (int)(ps % bl), bl, chaosEpoch(cp, loops));
+                sl = h.slice; chRev = h.rev;
+                if (h.kind & CH_ROLL) rat = std::max(rat, h.rat);
+            }
+        }
         PlayOpt o;
         o.pitch = (float)src->pitch;
-        o.rev = ((src->flags & SF_REV) != 0) != revNow;   // REVERSE turns every slice round
+        o.rev = (((src->flags & SF_REV) != 0) != revNow) != chRev;   // REVERSE turns every slice round
         o.gain = std::min(1.27f, (float)src->vel / 100.0f);
         o.fx = fx;
-        o.stepLen = stepLen / (float)std::max<int>(1, src->rat);
+        o.stepLen = stepLen / (float)rat;
         int bmAct = bmxNow ? (int)BM_ALWAYS : mix.bmActive;
         if (bmAct == BM_ON_KICK) o.mixRoles = P.at(L_KICK, ps).v && !kkNow ? (uint8_t)7 : (uint8_t)0;
         else if (bmAct == BM_ON_5_13) o.mixRoles = (uint8_t)(R_K | R_H | ((ps % 16 == 4 || ps % 16 == 12) ? R_S : 0));
         brk.play(sl, (float)frac, o);
         if (atStart) crossBreak(sl);
         if (atStart)
-            for (int j = 1; j < src->rat; ++j) addEv({t16 + len16 * j / src->rat, 4, 0, sl, o, false, 0});
+            for (int j = 1; j < rat; ++j) addEv({t16 + len16 * j / rat, 4, 0, sl, o, false, 0});
     }
     void rollHit() {
         int r = rollNow;
@@ -493,6 +512,12 @@ private:
     }
     // the black keys: what is on now, and what each press or release starts
     bool breakHeld() const { return halfNow || vnlNow || frzNow; }
+    // CHAOS heard now: with its AMOUNT, ALWAYS (CHS mutes it) or ON THE KEY (CHS plays it); AMOUNT 0: CHS plays it at 40 %
+    bool chaosNow(ChaosParams& cp) const {
+        cp = mix.chaos;
+        if (cp.amount <= 0.0f) { cp.amount = 0.4f; return chsNow; }
+        return mix.chaosOnKey ? chsNow : !chsNow;
+    }
     void updateLive() {
         uint32_t lm = liveUi.load() | liveMidi.load();
         uint32_t on = lm & ~prevLive, off = prevLive & ~lm;
@@ -504,7 +529,8 @@ private:
         kkNow = killKick.load() || has(PF_KIL);
         kbNow = killBreak.load() || has(PF_KBR);
         revNow = has(PF_REV); gatNow = has(PF_GAT); dubNow = has(PF_DUB); rndNow = has(PF_RND); bmxNow = has(PF_BMX);
-        x2Now = has(PF_X2); x4Now = has(PF_X4);
+        x2Now = has(PF_X2); x4Now = has(PF_X4); chsNow = has(PF_CHS);
+        { ChaosParams cp; chaosHeard.store(chaosNow(cp)); }
         // HALF SPEED: what plays runs on at half its speed (none: the break from where the loop is), the steps quiet
         if (on & pfBit(PF_HLF)) { halfNow = true; brk.rampSpeed(0.5f, 0.002f * fs); if (brk.voicePos() < 0 && running) brk.play((int)std::floor(pos)); }
         if (off & pfBit(PF_HLF)) { halfNow = false; brk.rampSpeed(vnlNow ? brk.speedMul() : 1.0f, 0.002f * fs); }
@@ -543,6 +569,7 @@ private:
     int64_t absT = 0, kickAt = -(1 << 30), snareAt = -(1 << 30), xbAt = 0;
     uint32_t prevLive = 0;
     int rollNow = 0;
+    bool chsNow = false;
     bool kkNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1;

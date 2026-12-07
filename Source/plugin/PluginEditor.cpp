@@ -813,6 +813,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("filter2", "CURVE", th::accent);
     chip("master", "MASTER", th::accent);
     chip("brkmix", "BREAK MIX", th::snare);
+    chip("chaos", "CHAOS", th::snare);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -966,7 +967,7 @@ static Colour padCol(int f) {
     switch (f) {
         case lbx::PF_R8: case lbx::PF_R16: case lbx::PF_R32: return th::accent;
         case lbx::PF_KIL: case lbx::PF_X2: case lbx::PF_X4: case lbx::PF_TRI: return th::kick;
-        case lbx::PF_BMX: return th::snare;
+        case lbx::PF_BMX: case lbx::PF_CHS: return th::snare;
         case lbx::PF_NONE: return th::dim;
         default: return th::hat;
     }
@@ -990,7 +991,7 @@ void Main::padMenu(int i) {
         for (int f : fs) m.addItem(1 + f, String(lbx::padShort(f)) + "   " + lbx::padLong(f), true, f == fn);
     };
     group("ROLLS", {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32});
-    group("THE BREAK", {lbx::PF_REV, lbx::PF_HLF, lbx::PF_FRZ, lbx::PF_GAT, lbx::PF_VNL, lbx::PF_DUB, lbx::PF_RND, lbx::PF_KBR, lbx::PF_BMX});
+    group("THE BREAK", {lbx::PF_REV, lbx::PF_HLF, lbx::PF_FRZ, lbx::PF_GAT, lbx::PF_VNL, lbx::PF_DUB, lbx::PF_RND, lbx::PF_CHS, lbx::PF_KBR, lbx::PF_BMX});
     group("THE KICK", {lbx::PF_KIL, lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI});
     m.addSeparator();
     m.addItem(1 + lbx::PF_NONE, "NOTHING", true, fn == lbx::PF_NONE);
@@ -1064,6 +1065,7 @@ void Main::resized() {
     import.setBounds(X + 614, 68, 90, 30);
     keep.setBounds(X + 712, 68, 110, 30);
     chips[10]->setBounds(X + 830, 69, 100, 28);   // BREAK MIX
+    chips[11]->setBounds(X + 936, 69, 80, 28);    // CHAOS
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
@@ -1177,7 +1179,7 @@ void Main::paint(Graphics& g) {
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
                        "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
-                   keep.getRight() + 124, 68, Editor::W - 16 - keep.getRight() - 124, 30, Justification::centredLeft, true);
+                   chips[11]->getRight() + 12, 68, Editor::W - 16 - chips[11]->getRight() - 12, 30, Justification::centredLeft, true);
     }
     // the patterns
     g.setColour(th::dim);

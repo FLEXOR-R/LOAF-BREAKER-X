@@ -630,6 +630,98 @@ void MasterView::paint(Graphics& g) {
     row("LIMITER", lg, "dB", lg < -0.05f ? th::kick : th::dim);
 }
 
+// ---- CHAOS ----
+
+int64 ChaosView::signature() {
+    int pi = proc.engine.patternNow.load();
+    const auto& P = proc.model[pi];
+    int64 h = sig(proc, {"c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode", "b_index"});
+    for (int k = 0; k < P.len[lbx::L_BREAK]; ++k) h = (h ^ P.s[lbx::L_BREAK][k].v) * 1099511628211LL;
+    for (int l : {lbx::L_BK, lbx::L_BS, lbx::L_BH})
+        for (int k = 0; k < P.len[l]; ++k) h = (h ^ (P.s[l][k].v ? k + 1 : 0)) * 1099511628211LL;
+    return h + pi * 31 + P.len[lbx::L_BREAK] * 7 + P.pick + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
+           proc.engine.patStep.load() * 1000003LL + proc.engine.chaosLoops.load() * 7919LL + (proc.engine.chaosHeard.load() ? 3 : 0);
+}
+void ChaosView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    if (!b || !b->slices()) return;
+    int pi = proc.engine.patternNow.load();
+    const auto& P = proc.model[pi];
+    int ns = b->slices(), bl = jmax(1, (int)P.len[lbx::L_BREAK]);
+    lbx::ChaosParams c;
+    c.amount = pnl::get(proc, "c_amt"); c.rev = pnl::get(proc, "c_rev"); c.rolls = pnl::get(proc, "c_rolls");
+    c.seed = (int)pnl::get(proc, "c_seed"); c.evolve = (int)pnl::get(proc, "c_evolve");
+    c.target = (int)pnl::get(proc, "c_target"); c.where = (int)pnl::get(proc, "c_where");
+    bool heard = proc.engine.chaosHeard.load();
+    if (c.amount <= 0) c.amount = 0.4f;   // (CHS plays it at 40 %)
+    long loops = proc.engine.chaosLoops.load();
+    uint32_t epoch = lbx::chaosEpoch(c, loops);
+    // the base slice of each step, as the engine resolves it (the B. lanes: FOLLOW's or FIRST's slice of the role)
+    auto roleSlice = [&](uint8_t role, int loopSlice) {
+        int first = -1, last = -1;
+        for (int s = 0; s < ns; ++s) if (b->roles[(size_t)s] & role) { if (first < 0) first = s; last = s; }
+        if (first < 0) return -1;
+        if (P.pick == lbx::PK_FIRST) return first;
+        for (int s = jmin(loopSlice, ns - 1); s >= 0; --s) if (b->roles[(size_t)s] & role) return s;
+        return last;
+    };
+    int rows = (bl + 15) / 16;
+    auto a = r.reduced(8, 6).withTrimmedTop(18);
+    float cw = a.getWidth() / 16.0f, ch = jmin(46.0f, a.getHeight() / (float)jmax(1, rows));
+    g.setFont(th::font(12, 1));
+    g.setColour(heard ? th::accent : th::dim);
+    int ev = lbx::chaosEvolveLoops(c.evolve);
+    g.drawText(heard ? (ev ? "HEARD  -  VARIATION " + String((int)epoch + 1) + ", A NEW ONE EVERY " + String(ev) + (ev > 1 ? " LOOPS" : " LOOP")
+                           : String("HEARD  -  THE SAME EVERY LOOP"))
+                     : String("NOT HEARD  -  AMOUNT 0 OR THE CHS KEY: THIS IS WHAT IT WOULD DO"),
+               (int)a.getX(), (int)r.getY() + 4, (int)a.getWidth(), 16, Justification::centredLeft, false);
+    int playing = proc.engine.patStep.load();
+    int changed = 0;
+    for (int st = 0; st < bl; ++st) {
+        auto cell = Rectangle<float>(a.getX() + cw * (float)(st % 16), a.getY() + ch * (float)(st / 16), cw, ch).reduced(1.5f);
+        int loopSlice = st % ns, sl = -1;
+        static const int RL[3] = {lbx::L_BS, lbx::L_BK, lbx::L_BH};
+        static const uint8_t RB[3] = {lbx::R_S, lbx::R_K, lbx::R_H};
+        for (int j = 0; j < 3 && sl < 0; ++j) if (P.at(RL[j], st).v) sl = roleSlice(RB[j], loopSlice);
+        if (sl < 0) {
+            uint8_t v = P.at(lbx::L_BREAK, st).v;
+            sl = v == lbx::BK_LOOP ? loopSlice : v >= lbx::BK_HOLD ? -1 : (v - lbx::BK_SLICE0) % ns;
+        }
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(cell, 3);
+        if (sl >= 0) {
+            auto h = lbx::chaosAt(c, b->roles.data(), ns, sl, st, bl, epoch);
+            uint8_t role = b->roles[(size_t)h.slice];
+            Colour rc = (role & lbx::R_S) ? th::snare : (role & lbx::R_K) ? th::kick : (role & lbx::R_H) ? th::hat : th::dim;
+            if (h.kind) {
+                ++changed;
+                g.setColour(rc.withAlpha(heard ? 0.85f : 0.35f));
+                g.fillRoundedRectangle(cell, 3);
+            }
+            g.setColour(h.kind ? th::bg : th::dim);
+            g.setFont(th::font(jmin(18.0f, ch * 0.42f), 2));
+            g.drawText(String(h.slice + 1), cell, Justification::centred, false);
+            g.setFont(th::font(10, 1));
+            if (h.kind & lbx::CH_SWAP) g.drawText(String(sl + 1) + ">", cell.reduced(3, 1), Justification::topLeft, false);
+            if (h.kind & lbx::CH_REV) g.drawText(CharPointer_UTF8("\xe2\x97\x80"), cell.reduced(3, 1), Justification::topRight, false);
+            if (h.kind & lbx::CH_ROLL)
+                for (int d = 0; d < h.rat; ++d) g.fillEllipse(cell.getX() + 4 + (float)d * 6, cell.getBottom() - 7, 4, 4);
+        } else {
+            g.setColour(th::line);
+            g.setFont(th::font(12, 1));
+            g.drawText(P.at(lbx::L_BREAK, st).v == lbx::BK_REST ? "REST" : "-", cell, Justification::centred, false);
+        }
+        if (playing >= 0 && playing % bl == st) { g.setColour(th::accent); g.drawRoundedRectangle(cell, 3, 2); }
+    }
+    g.setColour(th::dim);
+    g.setFont(th::font(12, 1));
+    g.drawText(String(changed) + " OF " + String(bl) + " STEPS CHANGED", (int)a.getX(), (int)r.getY() + 4, (int)a.getWidth(), 16,
+               Justification::centredRight, false);
+}
+
 // ---- BREAK MIX ----
 
 int64 BreakMixView::signature() {
@@ -1063,6 +1155,38 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
     if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "chaos") {
+        col = th::snare; title = "CHAOS  -  THE BREAK VARIED, THE SAME EVERY LOOP";
+        auto* b = new Box();
+        auto* view = b->add(new ChaosView(p));
+        auto ks = std::make_shared<std::vector<Knob*>>();
+        knobRow(*b, p, {{"c_amt", "AMOUNT", false}, {"c_rev", "REVERSE", false}, {"c_rolls", "ROLLS", false}}, th::snare, *ks);
+        auto sels = std::make_shared<std::vector<Selector*>>();
+        auto choice = [&p, b, sels](const char* label, const char* id, int n, std::function<String(int)> name) {
+            auto* s2 = b->add(new Selector());
+            s2->label = label; s2->labelW = 60;
+            s2->text = [&p, id, name] { return name((int)pnl::get(p, id)); };
+            s2->step = [&p, id, n](int d, bool shift) { pnl::set(p, id, (float)(((int)pnl::get(p, id) + d * (shift ? 10 : 1) % n + n * 10) % n)); };
+            sels->push_back(s2);
+        };
+        choice("SEED", "c_seed", 100, [](int i) { return String(i); });
+        choice("EVOLVE", "c_evolve", 5, [](int i) { static const char* N[5] = {"OFF", "EVERY LOOP", "2 LOOPS", "4 LOOPS", "8 LOOPS"}; return String(N[jlimit(0, 4, i)]); });
+        choice("TARGET", "c_target", lbx::CT_N, [](int i) { return String(lbx::chaosTargetName(i)); });
+        choice("WHERE", "c_where", lbx::CW_N, [](int i) { return String(lbx::chaosWhereName(i)); });
+        choice("HEARD", "c_mode", 2, [](int i) { return String(i ? "ON THE CHS KEY" : "ALWAYS"); });
+        b->layout = [view, ks, sels](Box& bx) {
+            int kh = 86, kw = 74;
+            view->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 8);
+            place(*ks, 0, bx.getHeight() - kh, kw, kh);
+            int x0 = 3 * kw + 12, sw = (bx.getWidth() - x0) / 2 - 4;
+            for (int i = 0; i < (int)sels->size(); ++i) {
+                int col2 = i < 3 ? 0 : 1, row = i < 3 ? i : i - 3;
+                (*sels)[(size_t)i]->setBounds(x0 + col2 * (sw + 8), bx.getHeight() - kh + row * 29, sw, 26);
+            }
+        };
+        b->setSize(780, 330);   // four rows of 16 (64 steps) over the knobs
+        return std::unique_ptr<Component>(b);
+    }
     if (id == "brkmix") {
         col = th::snare; title = "BREAK MIX  -  THE BREAK'S OWN KICKS, SNARES, HATS";
         auto* b = new Box();

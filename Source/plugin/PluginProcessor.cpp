@@ -106,6 +106,15 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
     f("x_ret", "Cross Return", 2.0f, 200.0f, 40.0f, 40.0f, "ms");
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"x_on", 1}, "Cross On", StringArray{"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}, 0));
+    // CHAOS: the break varied, the same every loop
+    pct("c_amt", "Chaos Amount", 0.0f);
+    pct("c_rev", "Chaos Reverse", 0.3f);
+    pct("c_rolls", "Chaos Rolls", 0.3f);
+    v.push_back(std::make_unique<AudioParameterInt>(ParameterID{"c_seed", 1}, "Chaos Seed", 0, 99, 1));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"c_evolve", 1}, "Chaos Evolve", StringArray{"OFF", "EVERY LOOP", "2 LOOPS", "4 LOOPS", "8 LOOPS"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"c_target", 1}, "Chaos Target", StringArray{"ALL", "NO KICK", "SNARES", "HATS"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"c_where", 1}, "Chaos Where", StringArray{"EVERYWHERE", "EVEN BARS", "LAST BEAT", "LAST BAR", "OFFBEATS"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"c_mode", 1}, "Chaos Mode", StringArray{"ALWAYS", "ON THE KEY"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"daw", 1}, "DAW Mode", StringArray{"OFF", "CLIP GATE", "MIDI ONLY"}, 0));
     return {v.begin(), v.end()};
 }
@@ -145,7 +154,8 @@ Processor::Processor()
     raw.k_type = g("k_type"); raw.k_tone = g("k_tone"); raw.k_xsub = g("k_xsub"); raw.k_eql = g("k_eql");
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
     for (auto id : {"k_eqlhz", "k_eqlq", "k_eqmq", "k_eqhhz", "k_eqhq", "k_pl", "k_plhz", "k_pm", "k_pmhz", "k_pmq", "k_ph", "k_phhz",
-                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on"})
+                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
+                    "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode"})
         more[id] = g(id);
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
@@ -224,6 +234,9 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.duckRelMs = mv("duck_rel"); m.brkReso = mv("b_reso");
     m.bmKick = mv("bm_kick"); m.bmSnare = mv("bm_snare"); m.bmHat = mv("bm_hat"); m.bmActive = (int)mv("bm_active");
     m.crossAmt = mv("x_amt"); m.crossLen = mv("x_len"); m.crossRet = mv("x_ret"); m.crossOn = (int)mv("x_on");
+    m.chaos.amount = mv("c_amt"); m.chaos.rev = mv("c_rev"); m.chaos.rolls = mv("c_rolls"); m.chaos.seed = (int)mv("c_seed");
+    m.chaos.evolve = (int)mv("c_evolve"); m.chaos.target = (int)mv("c_target"); m.chaos.where = (int)mv("c_where");
+    m.chaosOnKey = (int)mv("c_mode") == 1;
     engine.setMix(m);
     // the break (b_index may be automated: the slots are the audio thread's own view of the list)
     int bi = jlimit(0, (int)slots.size() - 1, (int)v(raw.b_index));

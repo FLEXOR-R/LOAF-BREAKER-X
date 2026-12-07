@@ -169,6 +169,16 @@ private:
     int shownW = 0;
 };
 
+// CHAOS: the break lane of the pattern playing, step by step, what CHAOS makes of each (another slice of its role, turned
+// round, rolled), drawn from the same hash the sound uses: what you see is what plays this loop
+class ChaosView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+private:
+    juce::int64 signature() override;
+};
+
 // a drum drawn (the synthesis or its sample)
 class DrumPreview : public Curve {
 public:

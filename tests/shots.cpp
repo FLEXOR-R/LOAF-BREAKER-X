@@ -124,12 +124,15 @@ int main(int argc, char** argv) {
     setParam(*p, "bm_snare", 6.0f);
     setParam(*p, "bm_hat", -8.0f);
     setParam(*p, "bm_active", 3.0f);
+    setParam(*p, "c_amt", 0.45f);
+    setParam(*p, "c_seed", 7.0f);
+    setParam(*p, "c_evolve", 2.0f);
     head.bpm = 172;
     p->selectBreak(0);
     p->engine.nextPattern.store(7);
     play(*p, head, 2.0);
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});
