@@ -20,6 +20,9 @@ one day (the repository is LOAF LORD'S DEN).
   windowed sinc that follows the speed (no aliasing sped up), KEEP PITCH (the tempo without the pitch), a look-ahead
   limiter instead of the soft clip, the kick's filter delay lined up and the latency told to the DAW, outputs per sound.
 
+- **The DAW, as the FM-1's VST**: MIDI on its own sample, the host's tempo stopped too, DAW MODE (CLIP GATE, MIDI
+  ONLY), the pattern dragged out as a MIDI clip, presets as files, the loudness (LUFS, true peak).
+
 ## Next (FLEXOR to order)
 
 1. **The live of LOAF BREAKER**: the black keys' functions (REVERSE, FREEZE, GATE, FILTER, RANDOM, HALF SPEED, VINYL
@@ -27,6 +30,5 @@ one day (the repository is LOAF LORD'S DEN).
    SPLIT, BREAK MIX, CROSS, the DUCK's SPARE.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), TAIL modes, D+ and SCREAM, WRECK, HARMONICS,
    MB DRIVE, DRIVE ENV, the KICK EQ, 20 memories, the kick's FX; the drums' labs (SNARE LAB, HAT, CLAP).
-3. **For the DAW**: BUILD and DROP, an FX chain, the patterns
-   as MIDI to drag into a track, the song played from the DAW's clips.
+3. **For the DAW**: BUILD and DROP, an FX chain.
 4. **The look and the name**.

@@ -129,6 +129,106 @@ int main(int argc, char** argv) {
         CHECK(big.getNumChannels() == 8 && own > 0.05f, "the break's own output is silent");
     }
 
+    // ---- the DAW ----
+    auto fresh = [&](int dawMode) {
+        std::unique_ptr<Processor> m(dynamic_cast<Processor*>(createPluginFilter()));
+        m->setPlayConfigDetails(0, 2, fs, blk);
+        m->prepareToPlay(fs, blk);
+        auto* q = m->params.getParameter("daw");
+        q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)dawMode));
+        return m;
+    };
+    // renders `blocks` blocks, the notes given as (sample from the start, note, velocity; velocity 0 a note off)
+    struct Ev { int64 at; int note; int vel; };
+    auto render = [&](Processor& m, Head& h, int blocks, const std::vector<Ev>& evs) {
+        std::vector<float> out;
+        AudioBuffer<float> b(2, blk);
+        MidiBuffer mb;
+        for (int k = 0; k < blocks; ++k) {
+            mb.clear();
+            for (auto& e : evs)
+                if (e.at >= (int64)k * blk && e.at < (int64)(k + 1) * blk)
+                    mb.addEvent(e.vel ? MidiMessage::noteOn(1, e.note, (uint8)e.vel) : MidiMessage::noteOff(1, e.note), (int)(e.at - (int64)k * blk));
+            m.processBlock(b, mb);
+            out.insert(out.end(), b.getReadPointer(0), b.getReadPointer(0) + blk);
+            if (h.playing) h.ppq += blk * h.bpm / 60.0 / fs;
+        }
+        return out;
+    };
+    auto peakIn = [](const std::vector<float>& x, size_t a, size_t b) { float pk = 0; for (size_t i = a; i < b && i < x.size(); ++i) pk = jmax(pk, std::abs(x[i])); return pk; };
+    // MIDI on its own sample: a kick note at sample 1300 of the run (block 2, at 276) sounds there, not at its block's start
+    {
+        auto m = fresh(2);
+        Head h; h.playing = false; m->setPlayHead(&h);
+        auto x = render(*m, h, 8, {{1300, 36, 127}});
+        int lat = m->getLatencySamples();
+        float before = peakIn(x, 0, (size_t)(1300 + lat - 24)), after = peakIn(x, (size_t)(1300 + lat - 4), (size_t)(1300 + lat + 200));
+        std::printf("a kick note at sample 1300: before %.4f, from 1300 + %d: %.2f\n", before, lat, after);
+        CHECK(before < 0.01f && after > 0.1f, "the note isn't on its sample (before %.4f, after %.2f)", before, after);
+    }
+    // the host's tempo followed, stopped
+    {
+        auto m = fresh(0);
+        Head h; h.playing = false; h.bpm = 140; m->setPlayHead(&h);
+        render(*m, h, 4, {});
+        CHECK(std::abs(m->engine.tempoNow.load() - 140.0f) < 0.01f, "stopped, the tempo is %.1f (the host's 140 wanted)", m->engine.tempoNow.load());
+    }
+    // CLIP GATE: playing with no note, silent; a note, heard; two bars without, silent again
+    {
+        auto m = fresh(1);
+        Head h; m->setPlayHead(&h);
+        m->engine.nextPattern.store(1);
+        double bar = fs * 60.0 / 172.0 * 4.0;
+        auto x = render(*m, h, (int)(bar * 5 / blk), {{(int64)(bar * 1.5), 36, 100}});
+        float quiet = peakIn(x, (size_t)(bar * 0.2), (size_t)(bar * 1.4)), heard = peakIn(x, (size_t)(bar * 1.6), (size_t)(bar * 2.9)),
+              after = peakIn(x, (size_t)(bar * 3.1), (size_t)(bar * 4.9));
+        std::printf("CLIP GATE: before the note %.3f, after it %.2f, two bars on %.3f\n", quiet, heard, after);
+        CHECK(quiet < 0.001f && heard > 0.1f && after < 0.001f, "CLIP GATE: %.3f %.2f %.3f", quiet, heard, after);
+    }
+    // the pattern as a clip: GABBER written out, then played back in MIDI ONLY: the same sound as the sequencer's
+    {
+        auto a = fresh(0);
+        Head ha; a->setPlayHead(&ha);
+        a->engine.nextPattern.store(1);
+        File mid = a->exportMidi(1, 2);
+        MidiFile mf;
+        FileInputStream in(mid);
+        CHECK(in.openedOk() && mf.readFrom(in), "the .mid can't be read back");
+        mf.convertTimestampTicksToSeconds();
+        int kicks = 0, slices = 0, ons = 0;
+        std::vector<Ev> evs;
+        const MidiMessageSequence* tr0 = mf.getTrack(0);
+        for (int i = 0; tr0 && i < tr0->getNumEvents(); ++i) {
+            auto& msg = tr0->getEventPointer(i)->message;
+            if (!msg.isNoteOnOrOff()) continue;
+            // the clip's time at the plugin's tempo (the file says it), from the host's ppq 0
+            int64 at = (int64)std::llround(msg.getTimeStamp() * 170.0 / 172.0 * fs);
+            if (msg.isNoteOn()) { ++ons; kicks += msg.getNoteNumber() == 36; slices += msg.getNoteNumber() >= 48; }
+            evs.push_back({at, msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0});
+        }
+        std::printf("GABBER as a clip: %d notes, %d kicks, %d slices (%s)\n", ons, kicks, slices, mid.getFileName().toRawUTF8());
+        CHECK(kicks == 8 && slices == 32, "the clip: %d kicks (8 wanted), %d slices (32 wanted)", kicks, slices);
+        int blocks = (int)(fs * 60.0 / 172.0 * 8.0 / blk) - 4;
+        auto x = render(*a, ha, blocks, {});
+        auto b = fresh(2);
+        Head hb; b->setPlayHead(&hb);
+        auto y = render(*b, hb, blocks, evs);
+        double xy = 0, xx = 0, yy = 0;
+        for (size_t i = 0; i < x.size(); ++i) { xy += (double)x[i] * y[i]; xx += (double)x[i] * x[i]; yy += (double)y[i] * y[i]; }
+        double corr = xy / std::sqrt(xx * yy + 1e-30);
+        std::printf("the sequencer against its clip in MIDI ONLY: correlation %.3f\n", corr);
+        CHECK(corr > 0.9, "the clip doesn't play what the pattern plays (correlation %.3f)", corr);
+    }
+    // a preset: written, read into another instance
+    {
+        File pf = File::getSpecialLocation(File::tempDirectory).getChildFile("lbx_test.lbxpreset");
+        p->model[3].s[lbx::L_CLAP][9].v = 1;
+        CHECK(p->savePreset(pf), "the preset wasn't written");
+        auto q = fresh(0);
+        CHECK(q->loadPreset(pf) && q->model[3].s[lbx::L_CLAP][9].v == 1, "the preset wasn't read back");
+        pf.deleteFile();
+    }
+
     // the window (the first instance: AMEN SEQ, the imports)
     p->engine.nextPattern.store(7);
     p->selectBreak(0);

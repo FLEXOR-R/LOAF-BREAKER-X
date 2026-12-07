@@ -619,9 +619,49 @@ void Pad::mouseUp(const MouseEvent&) {
     repaint();
 }
 
+// ---- the pattern as a MIDI clip ----
+
+void MidiChip::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(th::panel2);
+    g.fillRoundedRectangle(r, 4);
+    g.setColour(isMouseOver() ? th::accent : th::line);
+    g.drawRoundedRectangle(r, 4, 1.2f);
+    g.setColour(th::ink);
+    g.setFont(th::font(14, 2));
+    g.drawText("MIDI", getLocalBounds().withTrimmedBottom(10), Justification::centred, false);
+    g.setColour(th::dim);
+    g.setFont(th::font(10, 1));
+    g.drawText(String(bars) + " BARS", getLocalBounds().withTrimmedTop(15), Justification::centred, false);
+}
+void MidiChip::mouseDrag(const MouseEvent& e) {
+    if (dragged || e.getDistanceFromDragStart() < 5) return;
+    dragged = true;
+    File f = proc.exportMidi(pattern ? pattern() : 0, bars);
+    if (f.existsAsFile()) DragAndDropContainer::performExternalDragDropOfFiles({f.getFullPathName()}, false, this);
+}
+void MidiChip::mouseUp(const MouseEvent&) {
+    if (dragged) return;
+    PopupMenu m;
+    m.addSectionHeader("DRAG ME INTO THE DAW: THE PATTERN AS A CLIP");
+    for (int b : {1, 2, 4, 8}) m.addItem(b, String(b) + (b > 1 ? " BARS" : " BAR"), true, bars == b);
+    m.addSeparator();
+    m.addItem(100, "SAVE THE .MID AS...");
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [this](int r) {
+        if (r >= 1 && r <= 8) { bars = r; repaint(); }
+        if (r == 100) {
+            File f = proc.exportMidi(pattern ? pattern() : 0, bars);
+            chooser = std::make_unique<FileChooser>("SAVE THE PATTERN", File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(f.getFileName()), "*.mid");
+            chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [f](const FileChooser& fc) {
+                if (fc.getResult() != File()) f.copyFileTo(fc.getResult().withFileExtension("mid"));
+            });
+        }
+    });
+}
+
 // ---- the window ----
 
-Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
+Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     setLookAndFeel(&look);
     face = ImageCache::getFromMemory(BinaryData::loaflord_face_png, BinaryData::loaflord_face_pngSize);
     addAndMakeVisible(brk);
@@ -793,6 +833,23 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
         grid.repaint();
     };
     for (auto* b : {&clear, &copy, &paste, &view}) addAndMakeVisible(b);
+    midiChip.pattern = [this] { return grid.editing; };
+    addAndMakeVisible(midiChip);
+
+    // the DAW: OFF, CLIP GATE (heard while a clip sends notes), MIDI ONLY (the notes play, the pattern is quiet)
+    dawSel.label = "DAW"; dawSel.labelW = 30;
+    dawSel.text = [this] {
+        static const char* N[3] = {"OFF", "CLIP GATE", "MIDI ONLY"};
+        return String(N[jlimit(0, 2, (int)proc.params.getRawParameterValue("daw")->load())]);
+    };
+    dawSel.step = [this](int d, bool) {
+        auto* q = proc.params.getParameter("daw");
+        int i = ((int)proc.params.getRawParameterValue("daw")->load() + d + 3) % 3;
+        q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
+    };
+    addAndMakeVisible(dawSel);
+    presets.onClick = [this] { presetMenu(); };
+    addAndMakeVisible(presets);
 
     startTimerHz(30);
 }
@@ -802,6 +859,35 @@ void Main::chooseFile(std::function<void(const File&)> then) {
     chooser = std::make_unique<FileChooser>("LOAF BREAKER X", File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
     chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                          [then](const FileChooser& fc) { if (fc.getResult().existsAsFile()) then(fc.getResult()); });
+}
+
+void Main::presetMenu() {
+    PopupMenu m;
+    m.addItem(1, "SAVE AS...");
+    m.addSeparator();
+    Array<File> files = Processor::presetFolder().findChildFiles(File::findFiles, true, "*.lbxpreset");
+    files.sort();
+    int id = 100;
+    for (auto& f : files) m.addItem(id++, f.getFileNameWithoutExtension());
+    if (files.isEmpty()) m.addItem(0, "NO PRESET YET (Documents / LOAF BREAKER X / Presets)", false);
+    m.addSeparator();
+    m.addItem(2, "SHOW THE FOLDER");
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&presets), [this, files](int r) {
+        if (r == 1) {
+            chooser = std::make_unique<FileChooser>("SAVE A PRESET", Processor::presetFolder().getChildFile("MY PRESET.lbxpreset"), "*.lbxpreset");
+            chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this](const FileChooser& fc) {
+                File f = fc.getResult();
+                if (f == File()) return;
+                f = f.withFileExtension("lbxpreset");
+                say(proc.savePreset(f) ? "PRESET SAVED: " + f.getFileNameWithoutExtension() : String("COULD NOT SAVE THE PRESET"));
+            });
+        } else if (r == 2) Processor::presetFolder().revealToUser();
+        else if (r >= 100 && r - 100 < files.size()) {
+            File f = files[r - 100];
+            say(proc.loadPreset(f) ? "PRESET: " + f.getFileNameWithoutExtension() : String("COULD NOT READ THE PRESET"));
+            editPattern(proc.engine.nextPattern.load() >= 0 ? proc.engine.nextPattern.load() : proc.engine.patternNow.load());
+        }
+    });
 }
 
 void Main::laneMenu(int l) {
@@ -852,9 +938,12 @@ void Main::laneMenu(int l) {
 void Main::resized() {
     const int X = 16, R = Editor::W - 16;
     // the header
-    play.setBounds(760, 14, 84, 38);
-    tempo.setBounds(854, 12, 104, 42);
-    meter = {R - 72, 12, 72, 42};
+    presets.setBounds(636, 14, 96, 38);
+    play.setBounds(740, 14, 84, 38);
+    tempo.setBounds(832, 12, 104, 42);
+    dawSel.setBounds(944, 14, 160, 38);
+    loudBox = {1110, 10, 92, 46};
+    meter = {R - 56, 12, 56, 42};
     // the break
     brkSel.setBounds(X, 68, 330, 30);
     barsSel.setBounds(X + 338, 68, 110, 30);
@@ -864,9 +953,10 @@ void Main::resized() {
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
-    patName.setBounds(X + 80 + 16 * 36 + 4, 252, 150, 28);
-    pickSel.setBounds(X + 80 + 16 * 36 + 160, 252, 150, 28);
-    view.setBounds(R - 4 * 70 + 4, 252, 74, 28);
+    patName.setBounds(X + 80 + 16 * 36 + 4, 252, 118, 28);
+    pickSel.setBounds(X + 80 + 16 * 36 + 128, 252, 138, 28);
+    midiChip.setBounds(944, 252, 46, 28);
+    view.setBounds(R - 3 * 66 - 74, 252, 72, 28);
     clear.setBounds(R - 3 * 66 + 4, 252, 62, 28);
     copy.setBounds(R - 2 * 66 + 4, 252, 62, 28);
     paste.setBounds(R - 66 + 4, 252, 62, 28);
@@ -913,7 +1003,7 @@ void Main::paint(Graphics& g) {
     bool fresh = status.isNotEmpty() && Time::getMillisecondCounter() - statusT < 5000;
     g.setColour(fresh ? th::accent : th::dim);
     g.setFont(th::font(14, 1));
-    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 14, 390, 38,
+    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 10, 266, 46,
                Justification::centredLeft, true);
     // the tempo
     auto tr = tempo.getBounds().toFloat();
@@ -926,6 +1016,32 @@ void Main::paint(Graphics& g) {
     g.setColour(sync ? th::hat : th::dim);
     g.setFont(th::font(11, 1));
     g.drawText(sync ? "HOST SYNC" : "BPM  (DRAG)", tr.withTrimmedTop(28), Justification::centred, false);
+    // CLIP GATE waiting for a note: the DAW selector says so
+    if ((int)proc.params.getRawParameterValue("daw")->load() == 1 && sync) {
+        bool heard = proc.dawHeard.load();
+        g.setColour(heard ? th::hat : th::snare);
+        g.setFont(th::font(10, 2));
+        g.drawText(heard ? "HEARD" : "WAITING FOR A NOTE", dawSel.getBounds().translated(0, 26).withHeight(14), Justification::centred, false);
+    }
+    // the loudness (shown only): short-term, integrated since the host started, the true peak; a click: again
+    {
+        auto lb = loudBox.toFloat();
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(lb, 4);
+        auto fmt = [](float x) { return x > -98 ? String(x, 1) : String("-"); };
+        float tp = proc.lufsTP.load();
+        g.setFont(th::font(11, 1));
+        g.setColour(th::dim);
+        g.drawText("LUFS S", lb.getX() + 6, lb.getY() + 3, 44, 13, Justification::centredLeft, false);
+        g.drawText("INT", lb.getX() + 6, lb.getY() + 17, 44, 13, Justification::centredLeft, false);
+        g.drawText("TP", lb.getX() + 6, lb.getY() + 31, 44, 13, Justification::centredLeft, false);
+        g.setFont(th::font(13, 2));
+        g.setColour(th::ink);
+        g.drawText(fmt(proc.lufsS.load()), lb.getX() + 40, lb.getY() + 2, 46, 14, Justification::centredRight, false);
+        g.drawText(fmt(proc.lufsI.load()), lb.getX() + 40, lb.getY() + 16, 46, 14, Justification::centredRight, false);
+        g.setColour(tp > -0.1f ? th::kick : th::ink);
+        g.drawText(fmt(tp), lb.getX() + 40, lb.getY() + 30, 46, 14, Justification::centredRight, false);
+    }
     // the meter
     for (int c = 0; c < 2; ++c) {
         auto m = Rectangle<float>((float)meter.getX() + (float)c * 14, (float)meter.getY(), 10, (float)meter.getHeight());
@@ -1054,6 +1170,7 @@ void Main::mouseDown(const MouseEvent& e) {
     for (int d = 0; d < 3; ++d)
         if (drumName[d].contains(e.getPosition())) proc.engine.audition.store(1 + d);
     if (kickName.contains(e.getPosition())) proc.engine.audition.store(0);
+    if (loudBox.contains(e.getPosition())) { proc.loudReset.store(true); say("LOUDNESS MEASURED AGAIN FROM NOW"); }
 }
 
 void Main::editPattern(int i) {
@@ -1094,12 +1211,14 @@ void Main::timerCallback() {
     grid.repaint();
     repaint(tempo.getBounds());
     repaint(meter.expanded(2));
+    repaint(loudBox.expanded(2));
+    repaint(dawSel.getBounds().translated(0, 26).withHeight(16));
     repaint(Rectangle<int>(16, 250, 80 + 16 * 36, 32));
-    repaint(Rectangle<int>(360, 10, 390, 46));
+    repaint(Rectangle<int>(360, 10, 270, 46));
     for (auto* p : pads) p->repaint();
     play.repaint();
     keep.repaint();
-    for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel}) s->repaint();
+    for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel, &dawSel}) s->repaint();
     view.setButtonText(grid.view ? "STEPS 33-64" : "STEPS 1-32");
     String nm(proc.model[grid.editing].name);
     if (!patName.isBeingEdited() && patName.getText() != nm) patName.setText(nm, dontSendNotification);

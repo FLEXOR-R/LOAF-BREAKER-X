@@ -38,6 +38,19 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 
+The DAW (7 Dec 2026, FLEXOR: "toutes les choses qu'on a rajoutées pour que la VST communique avec un DAW ... le mute
+MIDI ... exporter les patterns, lire le MIDI d'une certaine façon"; the FM-1's VST's of 3 Dec 2026): processBlock cut
+at each MIDI event (`onMidi` on its own sample); the host's tempo followed stopped (Transport.hostTempo); the parameter
+`daw` OFF / CLIP GATE (the FM-1 VST's DAW mode: heard from a note on, shut at the bar line once a whole bar passed
+without one, `dawLastPpq`, 5 ms ramps on main and stems; stopped heard) / MIDI ONLY (Engine.seqMute, slices as a
+sampler `playSlice`: on until the next); Export.h `patternNotes` (the engine's own resolution: B. lanes and PICK, HOLD
+lengthening, REST ending, ratchets; not B.FX, chance, pitch, reversal) and `exportMidi` (96 tpq, the tempo, a temp
+.mid) dragged out by the MidiChip (performExternalDragDropOfFiles); presets .lbxpreset (the state) in Documents / LOAF
+BREAKER X / Presets; Loudness.h (BS.1770: K-weighting, M S, I gated by a 0.1 LU histogram, true peak 4x) on the main
+output, reset at each host start or a click. lbx_snap checks each: a note on its sample, the tempo stopped, CLIP GATE,
+GABBER's clip in MIDI ONLY against the sequencer (correlation 0.98), a preset. The FM-1 VST's macros: not needed,
+every knob here is a parameter.
+
 ## Rules
 
 - Nothing allocates or locks in the audio thread (processBlock reads cached parameter pointers; patterns, breaks and

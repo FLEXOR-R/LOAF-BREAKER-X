@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include "engine/Wav.h"
+#include "engine/Export.h"
 
 using namespace juce;
 using P = AudioParameterFloat;
@@ -69,6 +70,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("m_drums", "Drums Mix", 0.7f);
     pct("master", "Master", 0.8f);
     f("tempo", "Tempo", 60.0f, 300.0f, 170.0f, 1.0f, "BPM");
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"daw", 1}, "DAW Mode", StringArray{"OFF", "CLIP GATE", "MIDI ONLY"}, 0));
     return {v.begin(), v.end()};
 }
 
@@ -110,7 +112,7 @@ Processor::Processor()
         for (int q = 0; q < 4; ++q) raw.d[d][q] = g((String(dn[d]) + dk[q]).toRawUTF8());
     raw.b_index = g("b_index"); raw.b_level = g("b_level"); raw.b_pitch = g("b_pitch"); raw.b_filter = g("b_filter"); raw.b_keep = g("b_keep");
     raw.duck = g("duck"); raw.swing = g("swing"); raw.m_kick = g("m_kick"); raw.m_drums = g("m_drums");
-    raw.master = g("master"); raw.tempo = g("tempo");
+    raw.master = g("master"); raw.tempo = g("tempo"); raw.daw = g("daw");
     engine.prepare(44100.0f, 1024);
     setLatencySamples(engine.latency());   // (a host may ask before prepareToPlay; it is told again there)
     startTimerHz(20);
@@ -145,6 +147,8 @@ void Processor::timerCallback() {
 
 void Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     engine.prepare((float)sampleRate, jmax(samplesPerBlock, 1024));
+    loud.prepare(sampleRate);
+    dawGain = 1.0f;
     setLatencySamples(engine.latency());   // (the kick's filter and the limiter's look-ahead: the DAW makes up for it)
 }
 
@@ -176,35 +180,23 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     if (!b) b = slots[0].load();
     engine.wantBreak.store(b);
 
-    // MIDI: the patterns, the drums, the slices
-    for (const auto meta : midi) {
-        auto msg = meta.getMessage();
-        int note = msg.getNoteNumber();
-        if (msg.isNoteOn()) {
-            float vel = msg.getFloatVelocity();
-            if (note < lbx::kPatterns) engine.nextPattern.store(note);
-            else if (note == 36) engine.hit(0, vel);
-            else if (note == 38 || note == 40) engine.hit(1, vel);
-            else if (note == 42 || note == 44) engine.hit(2, vel);
-            else if (note == 46) engine.hit(2, vel, true);
-            else if (note == 39) engine.hit(3, vel);
-            else if (note >= 48) engine.heldSlice.store(note - 48);
-        } else if (msg.isNoteOff()) {
-            if (note >= 48 && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
-        }
-    }
-    midi.clear();
-
-    // the host's clock
+    // the host's clock (its tempo followed playing or stopped)
     lbx::Transport tr;
+    double barQ = 4.0;   // quarters a bar
     if (auto* ph = getPlayHead()) {
         if (auto pos = ph->getPosition()) {
             tr.hostPlaying = pos->getIsPlaying() && pos->getPpqPosition().hasValue();
             if (auto ppq = pos->getPpqPosition()) tr.ppq = *ppq;
-            if (auto bpm = pos->getBpm()) tr.bpm = *bpm;
+            if (auto bpm = pos->getBpm()) { tr.bpm = *bpm; tr.hostTempo = *bpm > 20; }
+            if (auto ts = pos->getTimeSignature()) barQ = ts->numerator * 4.0 / jmax(1, ts->denominator);
         }
     }
+    if (tr.hostPlaying && !wasPlaying) { loud.reset(); dawLastPpq = -1e9; }   // a start: the integrated loudness again
+    wasPlaying = tr.hostPlaying;
     hostPlaying.store(tr.hostPlaying);
+    int dawMode = (int)v(raw.daw);   // 0 OFF, 1 CLIP GATE, 2 MIDI ONLY
+    engine.seqMute.store(dawMode == 2);
+
     auto mainBuf = getBusBuffer(buf, false, 0);
     float* l = mainBuf.getWritePointer(0);
     float* r = mainBuf.getNumChannels() > 1 ? mainBuf.getWritePointer(1) : l;
@@ -222,15 +214,110 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
             anyStem = true;
         }
     }
-    // in pieces no longer than prepare's block (a host may send more than it said)
+    // the block in pieces: cut at each MIDI event (a note lands on its own sample) and at most 1024 long
+    double fsr = getSampleRate();
+    auto it = midi.begin();
     for (int i = 0; i < n;) {
-        int m2 = jmin(n - i, 1024);
+        while (it != midi.end() && (*it).samplePosition <= i) { onMidi((*it).getMessage(), tr, dawMode); ++it; }
+        int next = it != midi.end() ? jlimit(i + 1, n, (*it).samplePosition) : n;
+        int m2 = jmin(next - i, 1024);
         float* sp[6];
         for (int c = 0; c < 6; ++c) sp[c] = st[c] ? st[c] + i : nullptr;
         engine.process(l + i, r + i, m2, tr, anyStem ? sp : nullptr);
-        if (tr.hostPlaying) tr.ppq += m2 * tr.bpm / 60.0 / getSampleRate();
+        // CLIP GATE: while the host plays, heard only from a note on, until a whole bar has passed without one (at the
+        // bar line); the engine runs on meanwhile, so it comes back in time. Stopped: heard, to edit.
+        bool open = true;
+        if (dawMode == 1 && tr.hostPlaying) {
+            double barNow = std::floor(tr.ppq / barQ), barLast = std::floor(dawLastPpq / barQ);
+            open = dawLastPpq > -1e8 && barNow <= barLast + 1;
+        }
+        float target = open ? 1.0f : 0.0f, step = 1.0f / (0.005f * (float)fsr);
+        for (int j = 0; j < m2; ++j) {
+            dawGain += jlimit(-step, step, target - dawGain);
+            if (dawGain < 1.0f) {
+                l[i + j] *= dawGain; r[i + j] *= dawGain;
+                for (int c = 0; c < 6; ++c) if (sp[c]) sp[c][j] *= dawGain;
+            }
+        }
+        dawHeard.store(dawGain > 0.5f);
+        loud.run(l + i, r + i, m2);
+        if (tr.hostPlaying) tr.ppq += m2 * tr.bpm / 60.0 / fsr;
         i += m2;
     }
+    midi.clear();
+    lufsM.store(loud.momentary); lufsS.store(loud.shortTerm); lufsI.store(loud.integrated); lufsTP.store(loud.truePeakDb());
+    if (loudReset.exchange(false)) loud.reset();
+}
+
+// a MIDI message at its own sample: 0-15 the patterns; 36 kick, 38 / 40 snare, 42 / 44 hat, 46 open hat, 39 clap; 48 up
+// the slices (held while the note is, or in MIDI ONLY played as a sampler: on until the next)
+void Processor::onMidi(const MidiMessage& msg, const lbx::Transport& tr, int dawMode) {
+    int note = msg.getNoteNumber();
+    if (msg.isNoteOn()) {
+        dawLastPpq = tr.hostPlaying ? tr.ppq : 0.0;
+        float vel = msg.getFloatVelocity();
+        if (note < lbx::kPatterns) { if (dawMode != 2) engine.nextPattern.store(note); }
+        else if (note == 36) engine.hit(0, vel);
+        else if (note == 38 || note == 40) engine.hit(1, vel);
+        else if (note == 42 || note == 44) engine.hit(2, vel);
+        else if (note == 46) engine.hit(2, vel, true);
+        else if (note == 39) engine.hit(3, vel);
+        else if (note >= 48) {
+            if (dawMode == 2) engine.playSlice(note - 48, vel);
+            else engine.heldSlice.store(note - 48);
+        }
+    } else if (msg.isNoteOff()) {
+        if (note >= 48 && dawMode != 2 && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
+    }
+}
+
+// ---- the pattern as a MIDI clip; presets as files ----
+
+File Processor::exportMidi(int pat, int bars) {
+    const auto& P = model[jlimit(0, lbx::kPatterns - 1, pat)];
+    auto notes = lbx::patternNotes(P, breakAt(breakIndex()), bars * 16);
+    const int tpq = 96, t16 = tpq / 4;
+    MidiMessageSequence seq;
+    double bpm = raw.tempo->load();
+    seq.addEvent(MidiMessage::tempoMetaEvent((int)std::lround(60000000.0 / bpm)), 0);
+    seq.addEvent(MidiMessage::timeSignatureMetaEvent(4, 4), 0);
+    for (auto& nt : notes) {
+        double on = nt.start * t16, off = (nt.start + nt.len) * t16;
+        seq.addEvent(MidiMessage::noteOn(1, nt.note, (uint8)jlimit(1, 127, (int)std::lround(nt.vel * 127.0f))), on);
+        seq.addEvent(MidiMessage::noteOff(1, nt.note), jmax(on + 1, off - 1));
+    }
+    seq.addEvent(MidiMessage::endOfTrack(), bars * 16 * t16);
+    seq.sort();
+    seq.updateMatchedPairs();
+    MidiFile mf;
+    mf.setTicksPerQuarterNote(tpq);
+    mf.addTrack(seq);
+    String name = String(P.name).trim();
+    if (name.isEmpty()) name = "P" + String(pat + 1);
+    File dir = File::getSpecialLocation(File::tempDirectory).getChildFile("LOAF BREAKER X");
+    dir.createDirectory();
+    File f = dir.getChildFile("LBX P" + String(pat + 1) + " " + File::createLegalFileName(name) + " " + String(bars) + " BARS.mid");
+    f.deleteFile();
+    FileOutputStream os(f);
+    if (!os.openedOk() || !mf.writeTo(os)) return {};
+    return f;
+}
+
+File Processor::presetFolder() {
+    File d = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("LOAF BREAKER X").getChildFile("Presets");
+    d.createDirectory();
+    return d;
+}
+bool Processor::savePreset(const File& f) {
+    MemoryBlock mb;
+    getStateInformation(mb);
+    return f.replaceWithData(mb.getData(), mb.getSize());
+}
+bool Processor::loadPreset(const File& f) {
+    MemoryBlock mb;
+    if (!f.loadFileAsData(mb) || mb.getSize() < 8) return false;
+    setStateInformation(mb.getData(), (int)mb.getSize());
+    return true;
 }
 
 void Processor::applyKickPreset(int i) {

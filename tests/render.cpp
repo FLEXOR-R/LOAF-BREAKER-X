@@ -4,6 +4,7 @@
 // Build: c++ -O2 -std=c++17 -I../Source tests/render.cpp -o render && ./render ../Resources/breaks out/
 #include "engine/Presets.h"
 #include "engine/Wav.h"
+#include "engine/Loudness.h"
 #include <memory>
 #include <cstdio>
 #include <fstream>
@@ -294,6 +295,24 @@ int main(int argc, char** argv) {
             t2.ppq += 256 * t2.bpm / 60.0 / fs;
         }
         CHECK(mainPk < 1e-4f && stemPk > 0.05f, "the break's own output: main %.4f, its own %.3f", mainPk, stemPk);
+    }
+
+    // the loudness meter against the standard's own reference: a 1 kHz sine at -20 dBFS in both channels reads -20 LUFS
+    // (momentary, short-term, integrated), its true peak -20 dBTP; an intersample peak shows above the samples
+    {
+        Loudness m; m.prepare(fs);
+        std::vector<float> l((size_t)fs * 5), r;
+        for (size_t i = 0; i < l.size(); ++i) l[i] = 0.1f * std::sin(2 * kPi * 1000.0f * (float)i / fs);
+        r = l;
+        m.run(l.data(), r.data(), (int)l.size());
+        std::printf("loudness of a 1 kHz sine at -20 dBFS: M %.2f S %.2f I %.2f LUFS, TP %.2f dBTP\n", m.momentary, m.shortTerm, m.integrated, m.truePeakDb());
+        CHECK(std::fabs(m.momentary + 20.0f) < 0.15f && std::fabs(m.integrated + 20.0f) < 0.15f, "the loudness reads %.2f / %.2f", m.momentary, m.integrated);
+        Loudness t; t.prepare(fs);
+        std::vector<float> q((size_t)fs);   // a sine at fs/4 sampled at 45 degrees: its samples at 0.707, its peak 1
+        for (size_t i = 0; i < q.size(); ++i) q[i] = 0.5f * std::sin(2 * kPi * (float)i / 4.0f + 0.25f * kPi);
+        t.run(q.data(), q.data(), (int)q.size());
+        std::printf("a sine whose samples peak at %.2f dBFS: true peak %.2f dBTP\n", 20 * std::log10(0.5f * 0.7071f), t.truePeakDb());
+        CHECK(t.truePeakDb() > -6.6f && t.truePeakDb() < -5.6f, "the true peak reads %.2f (about -6.0 wanted)", t.truePeakDb());
     }
 
     // aliasing: a kick pushed to the maximum at a high pitch (297.3 Hz: its harmonics reach the top and past it), every

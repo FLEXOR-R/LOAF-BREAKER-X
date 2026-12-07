@@ -25,6 +25,14 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a
   look-ahead limiter (no clipping), its latency told to the DAW; KICK, DRUMS and BREAK on outputs of their own.
 
+- **In the DAW** (Ableton, FL Studio): it follows the host's tempo and position to the sample, MIDI notes land on
+  their own sample. DAW MODE: OFF; CLIP GATE (heard while a clip sends notes, quiet a bar after the last: the plugin
+  plays along with your arrangement); MIDI ONLY (the notes play everything, the pattern stays quiet). MIDI: the
+  chip next to PICK, dragged into the DAW, is the pattern as a clip (1-8 bars), which MIDI ONLY plays back as the
+  sequencer would. Notes: 0-15 the patterns, 36 kick, 38 snare, 42 hat, 46 open hat, 39 clap, 48 up the slices.
+  PRESETS (Documents / LOAF BREAKER X / Presets), every knob automatable, the loudness (LUFS short-term, integrated,
+  true peak) beside the meter.
+
 What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![The window](docs/window.png)

@@ -86,6 +86,7 @@ private:
 
 struct Transport {
     bool hostPlaying = false;   // the host says it plays and gives a position
+    bool hostTempo = false;     // the host gives a tempo (playing or stopped: it is followed either way)
     double ppq = 0;             // quarter notes at the block's first sample
     double bpm = 170;
 };
@@ -109,6 +110,7 @@ public:
     std::atomic<bool> internalPlay{false};
     std::atomic<int> nextPattern{-1};   // asked: in at the pattern's end (or at once when stopped)
     std::atomic<int> audition{-1};      // a drum heard once: 0 kick, 1 snare, 2 hat, 3 clap
+    std::atomic<bool> seqMute{false};   // MIDI ONLY: the pattern plays nothing, the notes play everything
     std::atomic<const Break*> wantBreak{nullptr};
     std::atomic<const SampleData*> wantSample[4] = {};   // kick snare hat clap; nullptr the synthesis
     PatternQueue queue;
@@ -143,6 +145,13 @@ public:
     const Pattern& pattern(int i) const { return pats[i]; }   // (the audio thread's copy: tests)
     // a hit now, from the audio thread (MIDI): 0 kick, 1 snare, 2 hat, 3 clap
     void hit(int d, float vel, bool open = false) { drumHit(d, vel, open, 0.0f); }
+    // a slice now, as a sampler plays it (MIDI ONLY): it rings until the next one, a note-off doesn't cut it
+    void playSlice(int s, float vel) {
+        if (killBreak.load()) return;
+        PlayOpt o;
+        o.gain = std::min(1.27f, vel * 1.27f);
+        brk.play(s, 0.0f, o);
+    }
 
     // renders n samples into l, r (overwritten); n at most prepare's maxBlock. stems: 6 channels (kick, drums, break,
     // each L R) or nullptr; a channel nullptr is skipped
@@ -156,7 +165,7 @@ public:
         std::fill(bufDL.begin(), bufDL.begin() + n, 0.0f); std::fill(bufDR.begin(), bufDR.begin() + n, 0.0f);
         std::fill(bufL.begin(), bufL.begin() + n, 0.0f); std::fill(bufR.begin(), bufR.begin() + n, 0.0f);
 
-        double bpm = tr.hostPlaying && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
+        double bpm = (tr.hostPlaying || tr.hostTempo) && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
         brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
@@ -289,6 +298,7 @@ private:
         const Pattern& P = pats[patternNow.load()];
         double t16 = stepTime(k), len16 = stepTime(k + 1) - t16;
         float stepLen = (float)(len16 / per);
+        if (seqMute.load()) return;   // MIDI ONLY: the notes play
         if (atStart) {
             static const int DL[4] = {L_KICK, L_SNARE, L_HAT, L_CLAP};
             for (int d = 0; d < 4; ++d) {

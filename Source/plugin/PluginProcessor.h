@@ -4,6 +4,7 @@
 // slices, held as long as the note.
 #pragma once
 #include "engine/Presets.h"
+#include "engine/Loudness.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class Processor : public juce::AudioProcessor, private juce::Timer {
@@ -38,7 +39,8 @@ public:
 
     juce::AudioProcessorValueTreeState params;
     lbx::Engine engine;
-    std::atomic<bool> hostPlaying{false};
+    std::atomic<bool> hostPlaying{false}, dawHeard{true}, loudReset{false};
+    std::atomic<float> lufsM{-99}, lufsS{-99}, lufsI{-99}, lufsTP{-99};   // the output's loudness (shown only)
 
     // the message thread's side
     lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
@@ -55,9 +57,18 @@ public:
     void setBreakTiming(int bars, float bpm);                // the break shown: a new copy, its slices again
     void toggleRole(int slice, uint8_t role);                // the break shown
     static bool canImport(const juce::String& path);
+    juce::File exportMidi(int pattern, int bars);   // the pattern as a .mid (a temporary file, to drag into the DAW)
+    static juce::File presetFolder();               // Documents/LOAF BREAKER X/Presets
+    bool savePreset(const juce::File&);             // the whole plugin, as the DAW's project keeps it
+    bool loadPreset(const juce::File&);
 
 private:
     void timerCallback() override;
+    void onMidi(const juce::MidiMessage&, const lbx::Transport&, int dawMode);
+    lbx::Loudness loud;
+    bool wasPlaying = false;
+    double dawLastPpq = -1e9;   // the host's place at the last note on (CLIP GATE)
+    float dawGain = 1.0f;
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     bool readAudio(const juce::File&, double maxSecs, std::vector<float>& l, std::vector<float>& r, double& rate, juce::String& err);
     lbx::Break* addBreak(std::unique_ptr<lbx::Break>);
@@ -73,7 +84,7 @@ private:
     struct Raw {
         std::atomic<float> *k_tune, *k_drop, *k_dropms, *k_decay, *k_click, *k_punch, *k_drive, *k_disto, *k_type, *k_tone,
             *k_xsub, *k_eql, *k_eqm, *k_eqmhz, *k_eqh, *k_level, *k_body, *k_smp, *k_smptune, *d[3][4], *b_index, *b_level,
-            *b_pitch, *b_filter, *b_keep, *duck, *swing, *m_kick, *m_drums, *master, *tempo;
+            *b_pitch, *b_filter, *b_keep, *duck, *swing, *m_kick, *m_drums, *master, *tempo, *daw;
     } raw{};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };

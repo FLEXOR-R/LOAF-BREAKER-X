@@ -113,6 +113,22 @@ private:
     bool down = false;
 };
 
+// MIDI >: the pattern as a clip, dragged out into the DAW; a click: its length, or SAVE AS
+class MidiChip : public juce::Component {
+public:
+    explicit MidiChip(Processor& p) : proc(p) {}
+    std::function<int()> pattern;
+    int bars = 2;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override { dragged = false; }
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+private:
+    Processor& proc;
+    bool dragged = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
 class Main : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer {
 public:
     explicit Main(Processor& p);
@@ -130,13 +146,16 @@ private:
     void timerCallback() override;
     void say(const juce::String& s) { status = s; statusT = juce::Time::getMillisecondCounter(); repaint(); }
     void chooseFile(std::function<void(const juce::File&)> then);
+    void presetMenu();
     void laneMenu(int lane);
     Processor& proc;
     Look look;
     juce::Image face;
     BreakView brk;
     SeqGrid grid;
-    Selector brkSel, barsSel, bpmSel, kickSel, typeSel, pickSel;
+    Selector brkSel, barsSel, bpmSel, kickSel, typeSel, pickSel, dawSel;
+    MidiChip midiChip;
+    juce::TextButton presets{"PRESETS"};
     juce::OwnedArray<Knob> kickKnobs, drumKnobs, mixKnobs;
     juce::OwnedArray<Pad> pads;
     juce::Slider filter, tempo;
@@ -150,7 +169,7 @@ private:
     int kickPreset = 0;
     juce::String status;
     juce::uint32 statusT = 0;
-    juce::Rectangle<int> tabs[lbx::kPatterns], drumName[3], kickName, meter;
+    juce::Rectangle<int> tabs[lbx::kPatterns], drumName[3], kickName, meter, loudBox;
 };
 
 // a step's settings, as a right click opens them (also for the pictures)
