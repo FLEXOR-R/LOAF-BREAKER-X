@@ -27,7 +27,7 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   a snare), turned round or rolled; AMOUNT, REVERSE, ROLLS, SEED; EVOLVE (the same every loop, or a new variation every
   1, 2, 4, 8 loops, counted from the DAW's position: the same in every playback); TARGET (ALL, NO KICK, SNARES, HATS);
   WHERE (EVERYWHERE, EVEN BARS, LAST BEAT, LAST BAR, OFFBEATS); heard ALWAYS or ON THE CHS KEY. Its window draws each
-  step as it will play.
+  step as it will play; PRINT writes it into the pattern (to edit by hand), UNDO takes it back.
 - **Black keys**: twelve keys under the sequencer, each a LOAF BREAKER function picked by a right click: R8 R16
   R32 (rolls), REV, HLF (half speed, the break crawls on), FRZ (the place frozen), GAT, VNL (vinyl stop), DUB (a 3/16
   echo), RND, KBR (the break out), BMX (BREAK MIX on), KIL (the kicks out), X2 X4 TRI (the kicks doubled, every step,

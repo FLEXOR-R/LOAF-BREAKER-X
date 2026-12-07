@@ -2,6 +2,7 @@
 // like a DAW's, MIDI in), imports a break and a sample from files, saves its state and reads it back into a new
 // instance (as a project saved and opened again), and saves a picture of its window (docs/window.png).
 #include "plugin/PluginEditor.h"
+#include "plugin/Panels.h"
 
 using namespace juce;
 
@@ -130,6 +131,28 @@ int main(int argc, char** argv) {
     peak = play(*q, h2, 100, fs, blk);
     CHECK(peak > 0.05f && peak <= 1.0f, "read back: peak %.2f", peak);
     tmp.deleteRecursively();
+
+    // CHAOS's PRINT: the variation written into the pattern (pattern 1, LOOP), each step as chaosAt says, CHAOS off after
+    {
+        const lbx::Break* cb = q->breakAt(q->breakIndex());
+        auto setP = [&](const char* id, float v) { auto* r = dynamic_cast<RangedAudioParameter*>(q->params.getParameter(id)); r->setValueNotifyingHost(r->convertTo0to1(v)); };
+        setP("c_amt", 1.0f); setP("c_rev", 0.5f); setP("c_rolls", 0.5f); setP("c_seed", 11.0f); setP("c_target", 0.0f); setP("c_evolve", 0.0f);
+        lbx::Pattern before = q->model[0];
+        lbx::ChaosParams cp; cp.amount = 1; cp.rev = 0.5f; cp.rolls = 0.5f; cp.seed = 11;
+        int n = chaosPrint(*q, 0), bl = before.len[lbx::L_BREAK], ns = cb->slices(), agree = 0, expect = 0;
+        for (int st = 0; st < bl; ++st) {
+            if (before.s[lbx::L_BREAK][(size_t)st].v != lbx::BK_LOOP) continue;
+            auto hh = lbx::chaosAt(cp, cb->roles.data(), ns, st % ns, st, bl, 0);
+            const auto& s2 = q->model[0].s[lbx::L_BREAK][(size_t)st];
+            if (!hh.kind) { agree += s2.v == lbx::BK_LOOP; continue; }
+            ++expect;
+            agree += s2.v == lbx::BK_SLICE0 + hh.slice && ((s2.flags & lbx::SF_REV) != 0) == hh.rev && s2.rat == std::max(1, hh.rat);
+        }
+        std::printf("CHAOS PRINT: %d steps written (%d expected), %d of %d steps as drawn, AMOUNT after %.2f\n", n, expect, agree, bl,
+                    q->params.getRawParameterValue("c_amt")->load());
+        CHECK(n == expect && agree == bl && n > bl / 2 && q->params.getRawParameterValue("c_amt")->load() == 0.0f, "CHAOS PRINT wrote something else");
+        q->model[0] = before; q->commit(0);
+    }
 
     // outputs of their own, as a DAW turns them on: the break leaves the main and comes out on its own
     {

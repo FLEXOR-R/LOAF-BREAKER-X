@@ -179,6 +179,10 @@ private:
     juce::int64 signature() override;
 };
 
+// PRINT: CHAOS's variation of this loop written into pattern pi's break lane (the steps it changed: their slice, reversal,
+// rolls; the B. lanes there cleared), then CHAOS off; the steps changed
+int chaosPrint(Processor&, int pi);
+
 // a drum drawn (the synthesis or its sample)
 class DrumPreview : public Curve {
 public:

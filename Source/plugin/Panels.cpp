@@ -632,13 +632,51 @@ void MasterView::paint(Graphics& g) {
 
 // ---- CHAOS ----
 
+// the settings as the engine reads them (AMOUNT 0: what the CHS key plays, 40 %)
+static lbx::ChaosParams chaosParams(Processor& p) {
+    lbx::ChaosParams c;
+    c.amount = pnl::get(p, "c_amt"); c.rev = pnl::get(p, "c_rev"); c.rolls = pnl::get(p, "c_rolls");
+    c.seed = (int)pnl::get(p, "c_seed"); c.evolve = (int)pnl::get(p, "c_evolve");
+    c.target = (int)pnl::get(p, "c_target"); c.where = (int)pnl::get(p, "c_where");
+    if (c.amount <= 0) c.amount = 0.4f;
+    return c;
+}
+// each step of the break lane: its slice as the engine resolves it (the B. lanes: FOLLOW's or FIRST's slice of the role;
+// -1 a HOLD or a REST), the lane it came from, and what CHAOS makes of it
+struct ChCell { int base = -1, lane = lbx::L_BREAK; lbx::ChaosHit hit{-1, false, 1, 0}; };
+static std::vector<ChCell> chaosPlan(const lbx::Pattern& P, const lbx::Break& b, const lbx::ChaosParams& c, uint32_t epoch) {
+    int ns = b.slices(), bl = jmax(1, (int)P.len[lbx::L_BREAK]);
+    std::vector<ChCell> out((size_t)bl);
+    auto roleSlice = [&](uint8_t role, int loopSlice) {
+        int first = -1, last = -1;
+        for (int s = 0; s < ns; ++s) if (b.roles[(size_t)s] & role) { if (first < 0) first = s; last = s; }
+        if (first < 0) return -1;
+        if (P.pick == lbx::PK_FIRST) return first;
+        for (int s = jmin(loopSlice, ns - 1); s >= 0; --s) if (b.roles[(size_t)s] & role) return s;
+        return last;
+    };
+    static const int RL[3] = {lbx::L_BS, lbx::L_BK, lbx::L_BH};
+    static const uint8_t RB[3] = {lbx::R_S, lbx::R_K, lbx::R_H};
+    for (int st = 0; st < bl; ++st) {
+        auto& cell = out[(size_t)st];
+        int loopSlice = st % ns;
+        for (int j = 0; j < 3 && cell.base < 0; ++j)
+            if (P.at(RL[j], st).v) { cell.base = roleSlice(RB[j], loopSlice); if (cell.base >= 0) cell.lane = RL[j]; }
+        if (cell.base < 0) {
+            uint8_t v = P.at(lbx::L_BREAK, st).v;
+            cell.base = v == lbx::BK_LOOP ? loopSlice : v >= lbx::BK_HOLD ? -1 : (v - lbx::BK_SLICE0) % ns;
+        }
+        if (cell.base >= 0) cell.hit = lbx::chaosAt(c, b.roles.data(), ns, cell.base, st, bl, epoch);
+    }
+    return out;
+}
+
 int64 ChaosView::signature() {
     int pi = proc.engine.patternNow.load();
     const auto& P = proc.model[pi];
     int64 h = sig(proc, {"c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode", "b_index"});
-    for (int k = 0; k < P.len[lbx::L_BREAK]; ++k) h = (h ^ P.s[lbx::L_BREAK][k].v) * 1099511628211LL;
-    for (int l : {lbx::L_BK, lbx::L_BS, lbx::L_BH})
-        for (int k = 0; k < P.len[l]; ++k) h = (h ^ (P.s[l][k].v ? k + 1 : 0)) * 1099511628211LL;
+    for (int l : {lbx::L_BREAK, lbx::L_BK, lbx::L_BS, lbx::L_BH})
+        for (int k = 0; k < P.len[l]; ++k) h = (h ^ (P.s[l][k].v + 7 * P.s[l][k].flags + 31 * P.s[l][k].rat)) * 1099511628211LL;
     return h + pi * 31 + P.len[lbx::L_BREAK] * 7 + P.pick + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
            proc.engine.patStep.load() * 1000003LL + proc.engine.chaosLoops.load() * 7919LL + (proc.engine.chaosHeard.load() ? 3 : 0);
 }
@@ -648,26 +686,12 @@ void ChaosView::paint(Graphics& g) {
     g.fillRoundedRectangle(r, 5);
     const lbx::Break* b = proc.breakAt(proc.breakIndex());
     if (!b || !b->slices()) return;
-    int pi = proc.engine.patternNow.load();
-    const auto& P = proc.model[pi];
-    int ns = b->slices(), bl = jmax(1, (int)P.len[lbx::L_BREAK]);
-    lbx::ChaosParams c;
-    c.amount = pnl::get(proc, "c_amt"); c.rev = pnl::get(proc, "c_rev"); c.rolls = pnl::get(proc, "c_rolls");
-    c.seed = (int)pnl::get(proc, "c_seed"); c.evolve = (int)pnl::get(proc, "c_evolve");
-    c.target = (int)pnl::get(proc, "c_target"); c.where = (int)pnl::get(proc, "c_where");
+    const auto& P = proc.model[proc.engine.patternNow.load()];
+    int bl = jmax(1, (int)P.len[lbx::L_BREAK]);
+    lbx::ChaosParams c = chaosParams(proc);
     bool heard = proc.engine.chaosHeard.load();
-    if (c.amount <= 0) c.amount = 0.4f;   // (CHS plays it at 40 %)
-    long loops = proc.engine.chaosLoops.load();
-    uint32_t epoch = lbx::chaosEpoch(c, loops);
-    // the base slice of each step, as the engine resolves it (the B. lanes: FOLLOW's or FIRST's slice of the role)
-    auto roleSlice = [&](uint8_t role, int loopSlice) {
-        int first = -1, last = -1;
-        for (int s = 0; s < ns; ++s) if (b->roles[(size_t)s] & role) { if (first < 0) first = s; last = s; }
-        if (first < 0) return -1;
-        if (P.pick == lbx::PK_FIRST) return first;
-        for (int s = jmin(loopSlice, ns - 1); s >= 0; --s) if (b->roles[(size_t)s] & role) return s;
-        return last;
-    };
+    uint32_t epoch = lbx::chaosEpoch(c, proc.engine.chaosLoops.load());
+    auto plan = chaosPlan(P, *b, c, epoch);
     int rows = (bl + 15) / 16;
     auto a = r.reduced(8, 6).withTrimmedTop(18);
     float cw = a.getWidth() / 16.0f, ch = jmin(46.0f, a.getHeight() / (float)jmax(1, rows));
@@ -682,18 +706,11 @@ void ChaosView::paint(Graphics& g) {
     int changed = 0;
     for (int st = 0; st < bl; ++st) {
         auto cell = Rectangle<float>(a.getX() + cw * (float)(st % 16), a.getY() + ch * (float)(st / 16), cw, ch).reduced(1.5f);
-        int loopSlice = st % ns, sl = -1;
-        static const int RL[3] = {lbx::L_BS, lbx::L_BK, lbx::L_BH};
-        static const uint8_t RB[3] = {lbx::R_S, lbx::R_K, lbx::R_H};
-        for (int j = 0; j < 3 && sl < 0; ++j) if (P.at(RL[j], st).v) sl = roleSlice(RB[j], loopSlice);
-        if (sl < 0) {
-            uint8_t v = P.at(lbx::L_BREAK, st).v;
-            sl = v == lbx::BK_LOOP ? loopSlice : v >= lbx::BK_HOLD ? -1 : (v - lbx::BK_SLICE0) % ns;
-        }
+        const auto& pc = plan[(size_t)st];
         g.setColour(th::panel2);
         g.fillRoundedRectangle(cell, 3);
-        if (sl >= 0) {
-            auto h = lbx::chaosAt(c, b->roles.data(), ns, sl, st, bl, epoch);
+        if (pc.base >= 0) {
+            const auto& h = pc.hit;
             uint8_t role = b->roles[(size_t)h.slice];
             Colour rc = (role & lbx::R_S) ? th::snare : (role & lbx::R_K) ? th::kick : (role & lbx::R_H) ? th::hat : th::dim;
             if (h.kind) {
@@ -705,7 +722,7 @@ void ChaosView::paint(Graphics& g) {
             g.setFont(th::font(jmin(18.0f, ch * 0.42f), 2));
             g.drawText(String(h.slice + 1), cell, Justification::centred, false);
             g.setFont(th::font(10, 1));
-            if (h.kind & lbx::CH_SWAP) g.drawText(String(sl + 1) + ">", cell.reduced(3, 1), Justification::topLeft, false);
+            if (h.kind & lbx::CH_SWAP) g.drawText(String(pc.base + 1) + ">", cell.reduced(3, 1), Justification::topLeft, false);
             if (h.kind & lbx::CH_REV) g.drawText(CharPointer_UTF8("\xe2\x97\x80"), cell.reduced(3, 1), Justification::topRight, false);
             if (h.kind & lbx::CH_ROLL)
                 for (int d = 0; d < h.rat; ++d) g.fillEllipse(cell.getX() + 4 + (float)d * 6, cell.getBottom() - 7, 4, 4);
@@ -720,6 +737,34 @@ void ChaosView::paint(Graphics& g) {
     g.setFont(th::font(12, 1));
     g.drawText(String(changed) + " OF " + String(bl) + " STEPS CHANGED", (int)a.getX(), (int)r.getY() + 4, (int)a.getWidth(), 16,
                Justification::centredRight, false);
+}
+
+int chaosPrint(Processor& p, int pi) {
+    const lbx::Break* b = p.breakAt(p.breakIndex());
+    if (!b || !b->slices() || pi < 0 || pi >= lbx::kPatterns) return 0;
+    lbx::Pattern& P = p.model[pi];
+    lbx::ChaosParams c = chaosParams(p);
+    int bl = jmax(1, (int)P.len[lbx::L_BREAK]);
+    auto plan = chaosPlan(P, *b, c, lbx::chaosEpoch(c, p.engine.chaosLoops.load()));
+    int n = 0;
+    for (int st = 0; st < bl; ++st) {
+        const auto& pc = plan[(size_t)st];
+        if (pc.base < 0 || !pc.hit.kind) continue;
+        // the B. lanes on at that step go (a shorter or longer lane would lose other steps: that step is left)
+        bool ok = true;
+        for (int l : {lbx::L_BS, lbx::L_BK, lbx::L_BH}) if (P.at(l, st).v && P.len[l] != bl) ok = false;
+        if (!ok) continue;
+        lbx::Step s = P.at(pc.lane, st);
+        for (int l : {lbx::L_BS, lbx::L_BK, lbx::L_BH}) P.s[l][(size_t)st].v = 0;
+        s.v = (uint8_t)(lbx::BK_SLICE0 + pc.hit.slice);
+        if (pc.hit.rev) s.flags ^= lbx::SF_REV;
+        s.rat = (uint8_t)jmax((int)s.rat, pc.hit.rat);
+        P.s[lbx::L_BREAK][(size_t)st] = s;
+        ++n;
+    }
+    p.commit(pi);
+    pnl::set(p, "c_amt", 0.0f);   // CHAOS off: the pattern holds it now (the FM-1's PRINT)
+    return n;
 }
 
 // ---- BREAK MIX ----
@@ -1174,7 +1219,29 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         choice("TARGET", "c_target", lbx::CT_N, [](int i) { return String(lbx::chaosTargetName(i)); });
         choice("WHERE", "c_where", lbx::CW_N, [](int i) { return String(lbx::chaosWhereName(i)); });
         choice("HEARD", "c_mode", 2, [](int i) { return String(i ? "ON THE CHS KEY" : "ALWAYS"); });
-        b->layout = [view, ks, sels](Box& bx) {
+        // PRINT: the variation into the pattern playing (its break lane), CHAOS off; UNDO puts the pattern and AMOUNT back
+        struct Undo { bool has = false; int pi = 0; lbx::Pattern pat; float amt = 0; };
+        auto undo = std::make_shared<Undo>();
+        auto* print = b->add(new Chip());
+        print->text = "PRINT"; print->col = th::snare;
+        auto* back = b->add(new Chip());
+        back->text = "UNDO"; back->col = th::dim;
+        back->lit = [undo] { return undo->has; };
+        print->onClick = [&p, undo, view] {
+            int pi = p.engine.patternNow.load();
+            undo->pi = pi; undo->pat = p.model[pi]; undo->amt = pnl::get(p, "c_amt"); undo->has = true;
+            chaosPrint(p, pi);
+            view->repaint();
+        };
+        back->onClick = [&p, undo, view] {
+            if (!undo->has) return;
+            p.model[undo->pi] = undo->pat;
+            p.commit(undo->pi);
+            pnl::set(p, "c_amt", undo->amt);
+            undo->has = false;
+            view->repaint();
+        };
+        b->layout = [view, ks, sels, print, back](Box& bx) {
             int kh = 86, kw = 74;
             view->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 8);
             place(*ks, 0, bx.getHeight() - kh, kw, kh);
@@ -1183,6 +1250,9 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
                 int col2 = i < 3 ? 0 : 1, row = i < 3 ? i : i - 3;
                 (*sels)[(size_t)i]->setBounds(x0 + col2 * (sw + 8), bx.getHeight() - kh + row * 29, sw, 26);
             }
+            int px = x0 + sw + 8;
+            print->setBounds(px, bx.getHeight() - kh + 58, sw / 2 - 3, 26);
+            back->setBounds(px + sw / 2 + 3, bx.getHeight() - kh + 58, sw - sw / 2 - 3, 26);
         };
         b->setSize(780, 330);   // four rows of 16 (64 steps) over the knobs
         return std::unique_ptr<Component>(b);

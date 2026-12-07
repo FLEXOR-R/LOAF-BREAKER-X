@@ -79,8 +79,10 @@ same in every playback). Engine.h applies it in onStep after RANDOM (not on a HO
 plays it at 40 %; ALWAYS: CHS mutes it; ON THE KEY: CHS plays it), `chaosLoops` / `chaosHeard` for the window.
 Parameters c_amt c_rev c_rolls c_seed c_evolve c_target c_where c_mode; the window `chaos` (ChaosView: the pattern
 playing's break lane, each step's slice as chaosAt gives it, its role's colour, the old slice, ◀ reversed, dots the
-rolls; the B. lanes' slice by FOLLOW / FIRST), its chip after BREAK MIX. lbx_render: every step within its role and
-as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOLVE.
+rolls; the B. lanes' slice by FOLLOW / FIRST: `chaosPlan`, shared with PRINT), its chip after BREAK MIX. PRINT
+(`chaosPrint`): the steps changed written into the playing pattern's break lane (slice, SF_REV, rat; the B. lanes at that
+step cleared, a step left when one of them has another length), AMOUNT 0 after; UNDO the pattern and AMOUNT back. lbx_render: every step within its role and
+as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOLVE; lbx_snap PRINT step by step.
 
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
