@@ -232,6 +232,9 @@ int main(int argc, char** argv) {
             std::vector<float> x((size_t)fs / 2, 0.0f);
             k.render(x.data(), (int)x.size());
             std::vector<float> w(x.begin() + 4000, x.begin() + 4000 + 8192);
+            double sum = 0;
+            for (size_t i = 0; i < w.size(); ++i) sum += w[i] * (double)(i % 97);
+            std::printf("  (%s's print: %.6f)\n", TN[t], sum);
             float db = inharmonicDb(w, fs, 300.0f);
             std::printf("  %-5s %.1f dB\n", TN[t], db);
             CHECK(db < -70.0f, "kick %s folds back: %.1f dB between its harmonics", TN[t], db);

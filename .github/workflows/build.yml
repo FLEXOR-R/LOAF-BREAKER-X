@@ -31,7 +31,10 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target LoafBreakerX_VST3 lbx_render lbx_snap -j4
       - name: The engine (sound, grid, aliasing)
-        run: mkdir -p out && build/lbx_render Resources/breaks out
+        run: |
+          c++ --version | head -1; grep -m1 "model name" /proc/cpuinfo; grep -c processor /proc/cpuinfo
+          grep -o 'CMAKE_CXX_FLAGS_RELEASE[^ ]*' build/CMakeCache.txt || true
+          mkdir -p out && build/lbx_render Resources/breaks out
       - name: The plugin as a host drives it; its window
         run: xvfb-run -a build/lbx_snap_artefacts/Release/lbx_snap out/window.png
       - name: pluginval
