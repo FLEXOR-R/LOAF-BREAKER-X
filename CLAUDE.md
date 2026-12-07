@@ -244,4 +244,6 @@ every knob here is a parameter.
   8x; the engine with everything on ~15 % of a core.
 - CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION; `git push origin main:release`, only
   when FLEXOR says so). docs/CHANGELOG.md, in French, is the release's notes: a section a version, written before it goes
-  (0.1.0 the first, 7 Dec 2026); bump VERSION after a release. Give FLEXOR the download link.
+  (0.1.0 the first, 7 Dec 2026); bump VERSION after a release. The workflow ignores pushes of .md files alone and a new
+  `release` equal to main counts as one: then `gh workflow run build.yml --ref release` (0.1.0 went out so). Give FLEXOR
+  the download link.

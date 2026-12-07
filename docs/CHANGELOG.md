@@ -1,5 +1,7 @@
 # LOAF BREAKER X (VST-X) : changelog
 
+## 0.1.1 (à venir)
+
 ## 0.1.0 (7 décembre 2026), la première version
 
 La VST indépendante : les kicks, les breaks et les drums de LOAF BREAKER, sans FM-1 derrière, pour faire des morceaux
