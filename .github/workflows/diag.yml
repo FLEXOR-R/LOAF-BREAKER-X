@@ -20,6 +20,28 @@ jobs:
            k.setParams(kp); k.trigger(1); std::vector<float> x(24000,0.0f); k.render(x.data(),(int)x.size()); double s=0; for(size_t i=8000;i<16192;i++) s+=x[i]*(double)(i%97); printf("%d %.9f %.9f %.9f\n",t,s,x[9000],x[9001]); }
            Down<4> d; printf("h %.12f %.12e\n", d.h[63], d.h[0]); printf("sin %.17g exp %.9g tanh %.17g\n", std::sin(60.123), (double)std::exp(-0.3f), std::tanh(2.5)); }
           X
+          cat > m.cpp <<'X'
+          #include <cmath>
+          #include <cstdio>
+          #include <cfenv>
+          #include <xmmintrin.h>
+          int main(){
+            printf("mxcsr %08x round %d\n", _mm_getcsr(), fegetround());
+            double e1=0,e2=0,e3=0,e4=0,e5=0,e6=0,e7=0,e8=0;
+            for (int i=1;i<200000;i++){ float x=-(float)i*1e-5f; long double r=expl((long double)x); e1=fmax(e1,fabs((double)((expf(x)-r)/r)));
+              float y=(float)i*3e-4f-30.0f; long double r2=exp2l(y/12.0L); e2=fmax(e2,fabs((double)((exp2f(y/12.0f)-r2)/r2)));
+              double z=(double)i*3.1e-4; long double r3=sinl(z); e3=fmax(e3,fabs((double)(sin(z)-r3)));
+              double w=(double)i*1e-4-10; long double r4=tanhl(w); e4=fmax(e4,fabs((double)(tanh(w)-r4)));
+              long double r5=log1pl(z*0.01); e5=fmax(e5,fabs((double)(log1p(z*0.01)-r5)));
+              long double r6=cosl(z*4); e6=fmax(e6,fabs((double)(cos(z*4)-r6)));
+              float q=(float)i*1e-4f; long double r7=powl(10.0L,(long double)q); e7=fmax(e7,fabs((double)((powf(10.0f,q)-r7)/r7)));
+              float u=(float)i*1e-5f; long double r8=tanl((long double)u); e8=fmax(e8,fabs((double)((tanf(u)-r8)/r8)));
+            }
+            printf("rel expf %.3g exp2f %.3g powf %.3g tanf %.3g | abs sin %.3g tanh %.3g log1p %.3g cos %.3g\n",e1,e2,e7,e8,e3,e4,e5,e6);
+            float a=0.0015625f, ph=0; for(int i=0;i<1000000;i++){ph+=a; if(ph>=1) ph-=1;} printf("acc %.9g\n",ph);
+          }
+          X
+          c++ -O2 m.cpp -o m && ./m
           c++ -O2 -std=c++20 -ISource k.cpp -o k && ./k
           echo "== valgrind"; valgrind -q ./k
           echo "== no avx512"; GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX512F_Usable,-AVX512F ./k
