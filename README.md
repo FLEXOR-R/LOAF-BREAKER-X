@@ -23,6 +23,12 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
+- **SHRED** (in the CHAOS window, or an SHR key): a fill at the end of a bar, every 1, 2, 4, 8 bars or when the key
+  asks, a quarter, half or whole bar long: STUTTER (1/32), DRILL (1/64), REVERSE (the slices backwards and turned
+  round), TAPE STOP, OCT UP, SNARE RUSH (the break's snares x2 then x3). The CHAOS window marks where they fall.
+- **BUILD and DROP** (the BUILD button, or a BLD key; MIDI too): from the next bar, BARS long (1, 2, 4), the break's
+  rolls faster each part (1/8, 1/16, 1/32) and / or RISE climbing, the drums kept or quiet, a GAP of silence (1/16 to a
+  bar), the DROP on the same pattern, the next or any, from its start. Its window draws the build and where it is.
 - **The DUCK's SPARE** (the DUCK window): the break's snares, hats or both left whole under the kick, the rest
   ducked.
 - **SPLIT** (the BREAK lane's right click): a pattern's bars 2 and 4 from another break, at the tempo, with that

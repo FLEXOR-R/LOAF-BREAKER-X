@@ -848,6 +848,78 @@ void FxPic::paint(Graphics& g) {
     }
 }
 
+// ---- BUILD ----
+
+int64 BuildView::signature() {
+    return sig(proc, {"bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after"}) + proc.engine.buildNow.load() * 7919LL +
+           (int64)(proc.engine.buildDone.load() * 400) * 104729LL;
+}
+void BuildView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    static const int BB[3] = {1, 2, 4};
+    int bars = BB[jlimit(0, 2, (int)pnl::get(proc, "bld_bars"))], style = (int)pnl::get(proc, "bld_style");
+    int len = 16 * bars, gap = jmin(len - 1, lbx::buildGap16((int)pnl::get(proc, "bld_gap"))), body = len - gap;
+    auto a = r.reduced(10, 8).withTrimmedTop(18).withTrimmedBottom(16);
+    auto xs = [&](double st) { return a.getX() + a.getWidth() * (float)(st / (len + 4)); };   // 4 steps of the drop after
+    g.setFont(th::font(11, 1));
+    for (int b = 0; b <= bars; ++b) {
+        g.setColour(th::line);
+        g.drawVerticalLine((int)xs(16.0 * b), a.getY(), a.getBottom());
+        if (b < bars) { g.setColour(th::dim); g.drawText("BAR " + String(b + 1), (int)xs(16.0 * b) + 4, (int)a.getBottom() + 2, 60, 12, Justification::centredLeft, false); }
+    }
+    // the rolls' parts
+    if (style != lbx::BS_RISE) {
+        struct Part { double from, to; const char* name; int div; };
+        Part parts[3] = {{0, body * 0.5, "1/8", 2}, {body * 0.5, body * 0.75, "1/16", 1}, {body * 0.75, (double)body, "1/32", 0}};
+        float band = a.getHeight() * 0.38f;
+        for (auto& p2 : parts) {
+            auto rr = Rectangle<float>(xs(p2.from), a.getBottom() - band, xs(p2.to) - xs(p2.from), band).reduced(1, 0);
+            g.setColour(th::snare.withAlpha(0.22f + 0.2f * (2 - p2.div)));
+            g.fillRect(rr);
+            g.setColour(th::snare);
+            double step = p2.div == 2 ? 2.0 : p2.div == 1 ? 1.0 : 0.5;
+            for (double t = p2.from; t < p2.to - 1e-9; t += step) g.fillRect(xs(t), rr.getY() + 4, 1.5f, rr.getHeight() - 8);
+            g.setColour(th::bg);
+            g.setFont(th::font(12, 2));
+            g.drawText(p2.name, rr.toNearestInt().withTrimmedTop(2), Justification::centredTop, false);
+        }
+    }
+    // RISE: the highpass climbing 20 Hz - 2 kHz over the build
+    if (style != lbx::BS_ROLLS) {
+        Path pth;
+        float top = a.getY() + 4, bot = a.getBottom() - a.getHeight() * 0.42f;
+        pth.startNewSubPath(xs(0), bot);
+        for (int i = 1; i <= 64; ++i) { double t = body * i / 64.0; pth.lineTo(xs(t), bot - (bot - top) * (float)(i / 64.0)); }
+        g.setColour(th::fx);
+        g.strokePath(pth, PathStrokeType(2));
+        g.drawText("RISE", (int)xs(body * 0.5), (int)top, 60, 14, Justification::centredLeft, false);
+    }
+    // the GAP and the DROP
+    if (gap > 0) {
+        g.setColour(th::panel2);
+        g.fillRect(Rectangle<float>(xs(body), a.getY(), xs(len) - xs(body), a.getHeight()));
+        g.setColour(th::dim);
+        g.drawText("GAP", Rectangle<float>(xs(body), a.getY(), jmax(30.0f, xs(len) - xs(body)), 14).toNearestInt(), Justification::centred, false);
+    }
+    g.setColour(th::kick);
+    g.fillRect(xs(len) - 1, a.getY(), 3.0f, a.getHeight());
+    g.setFont(th::font(14, 2));
+    g.drawText("DROP", (int)xs(len) + 6, (int)a.getY(), 60, 18, Justification::centredLeft, false);
+    // where it is
+    int st = proc.engine.buildNow.load();
+    g.setFont(th::font(12, 1));
+    g.setColour(st ? th::accent : th::dim);
+    g.drawText(st == 1 ? "ARMED: FROM THE NEXT BAR" : st == 2 ? "BUILDING" : st == 3 ? "THE GAP" : "PRESS BUILD, OR A BLD KEY (PLAYING)", (int)a.getX(),
+               (int)r.getY() + 3, (int)a.getWidth(), 14, Justification::centredLeft, false);
+    if (st >= 2) {
+        float x = xs(proc.engine.buildDone.load() * len);
+        g.setColour(th::accent);
+        g.fillRect(x - 1, a.getY(), 2.0f, a.getHeight());
+    }
+}
+
 // ---- CHAOS ----
 
 // the settings as the engine reads them (AMOUNT 0: what the CHS key plays, 40 %)
@@ -892,7 +964,7 @@ static std::vector<ChCell> chaosPlan(const lbx::Pattern& P, const lbx::Break& b,
 int64 ChaosView::signature() {
     int pi = proc.engine.patternNow.load();
     const auto& P = proc.model[pi];
-    int64 h = sig(proc, {"c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode", "b_index"});
+    int64 h = sig(proc, {"c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode", "b_index", "shr_move", "shr_every", "shr_len"});
     for (int l : {lbx::L_BREAK, lbx::L_BK, lbx::L_BS, lbx::L_BH})
         for (int k = 0; k < P.len[l]; ++k) h = (h ^ (P.s[l][k].v + 7 * P.s[l][k].flags + 31 * P.s[l][k].rat)) * 1099511628211LL;
     return h + pi * 31 + P.len[lbx::L_BREAK] * 7 + P.pick + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
@@ -912,7 +984,7 @@ void ChaosView::paint(Graphics& g) {
     auto plan = chaosPlan(P, *b, c, epoch);
     int rows = (bl + 15) / 16;
     auto a = r.reduced(8, 6).withTrimmedTop(18);
-    float cw = a.getWidth() / 16.0f, ch = jmin(46.0f, a.getHeight() / (float)jmax(1, rows));
+    float cw = a.getWidth() / 16.0f, ch = jmin(58.0f, a.getHeight() / (float)jmax(1, rows));   // (12 under each row: SHRED's fill)
     g.setFont(th::font(12, 1));
     g.setColour(heard ? th::accent : th::dim);
     int ev = lbx::chaosEvolveLoops(c.evolve);
@@ -923,7 +995,7 @@ void ChaosView::paint(Graphics& g) {
     int playing = proc.engine.patStep.load();
     int changed = 0;
     for (int st = 0; st < bl; ++st) {
-        auto cell = Rectangle<float>(a.getX() + cw * (float)(st % 16), a.getY() + ch * (float)(st / 16), cw, ch).reduced(1.5f);
+        auto cell = Rectangle<float>(a.getX() + cw * (float)(st % 16), a.getY() + ch * (float)(st / 16), cw, ch).withTrimmedBottom(12).reduced(1.5f);
         const auto& pc = plan[(size_t)st];
         g.setColour(th::panel2);
         g.fillRoundedRectangle(cell, 3);
@@ -950,6 +1022,19 @@ void ChaosView::paint(Graphics& g) {
             g.drawText(P.at(lbx::L_BREAK, st).v == lbx::BK_REST ? "REST" : "-", cell, Justification::centred, false);
         }
         if (playing >= 0 && playing % bl == st) { g.setColour(th::accent); g.drawRoundedRectangle(cell, 3, 2); }
+        {   // SHRED's fills on the bars EVERY gives (by the key: wherever it is asked)
+            static const int SE[5] = {0, 1, 2, 4, 8};
+            int every = SE[jlimit(0, 4, (int)pnl::get(proc, "shr_every"))], L = lbx::shredSteps((int)pnl::get(proc, "shr_len"));
+            if (every > 0 && st % 16 >= 16 - L && (st / 16 + 1) % every == 0) {
+                g.setColour(th::snare);
+                g.fillRect(cell.getX(), cell.getBottom() + 1, cell.getWidth(), 2.5f);
+                if (st % 16 == 16 - L) {
+                    g.setFont(th::font(9, 2));
+                    g.drawText(lbx::shredName((int)pnl::get(proc, "shr_move")), Rectangle<float>(cell.getX(), cell.getBottom() + 3, cw * 4, 10).toNearestInt(),
+                               Justification::centredLeft, false);
+                }
+            }
+        }
     }
     g.setColour(th::dim);
     g.setFont(th::font(12, 1));
@@ -1593,8 +1678,41 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         b->setSize(900, 420);
         return std::unique_ptr<Component>(b);
     }
+    if (id == "build") {
+        col = th::kick; title = "BUILD AND DROP";
+        auto* b = new Box();
+        auto* view = b->add(new BuildView(p));
+        auto sels = std::make_shared<std::vector<Selector*>>();
+        auto choice = [&p, b, sels](const char* label, const char* id, int n, std::function<String(int)> name) {
+            auto* s2 = b->add(new Selector());
+            s2->label = label; s2->labelW = 52;
+            s2->text = [&p, id, name] { return name((int)pnl::get(p, id)); };
+            s2->step = [&p, id, n](int d, bool) { pnl::set(p, id, (float)(((int)pnl::get(p, id) + d + n) % n)); };
+            sels->push_back(s2);
+        };
+        choice("BARS", "bld_bars", 3, [](int i) { static const char* N[3] = {"1 BAR", "2 BARS", "4 BARS"}; return String(N[jlimit(0, 2, i)]); });
+        choice("STYLE", "bld_style", 3, [](int i) { static const char* N[3] = {"ROLLS + RISE", "ROLLS", "RISE"}; return String(N[jlimit(0, 2, i)]); });
+        choice("DRUMS", "bld_drums", 3, [](int i) { static const char* N[3] = {"KEEP", "NO KICK", "NONE"}; return String(N[jlimit(0, 2, i)]); });
+        choice("GAP", "bld_gap", 6, [](int i) { return String(lbx::buildGapName(i)); });
+        choice("AFTER", "bld_after", 18, [](int i) { return i == 0 ? String("THE SAME PATTERN") : i == 1 ? String("THE NEXT PATTERN") : "PATTERN " + String(i - 1); });
+        auto* go = b->add(new Chip());
+        go->text = "BUILD"; go->col = th::kick;
+        go->onClick = [&p] { p.engine.buildAsk.store(true); };
+        go->lit = [&p] { return p.engine.buildNow.load() > 0; };
+        struct Poll : Timer { Chip* c; explicit Poll(Chip* cc) : c(cc) { startTimerHz(15); } void timerCallback() override { c->repaint(); } };
+        auto poll = std::make_shared<Poll>(go);
+        b->layout = [view, sels, go, poll](Box& bx) {
+            int top = bx.getHeight() - 3 * 30;
+            view->setBounds(0, 0, bx.getWidth(), top - 8);
+            int w = (bx.getWidth() - 130) / 2;
+            for (int i = 0; i < (int)sels->size(); ++i) (*sels)[(size_t)i]->setBounds((i % 2) * (w + 6), top + (i / 2) * 30, w, 27);
+            go->setBounds(bx.getWidth() - 120, top, 120, 57);
+        };
+        b->setSize(760, 330);
+        return std::unique_ptr<Component>(b);
+    }
     if (id == "chaos") {
-        col = th::snare; title = "CHAOS  -  THE BREAK VARIED, THE SAME EVERY LOOP";
+        col = th::snare; title = "CHAOS AND SHRED  -  THE BREAK VARIED, THE SAME EVERY LOOP";
         auto* b = new Box();
         auto* view = b->add(new ChaosView(p));
         auto ks = std::make_shared<std::vector<Knob*>>();
@@ -1612,6 +1730,10 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         choice("TARGET", "c_target", lbx::CT_N, [](int i) { return String(lbx::chaosTargetName(i)); });
         choice("WHERE", "c_where", lbx::CW_N, [](int i) { return String(lbx::chaosWhereName(i)); });
         choice("HEARD", "c_mode", 2, [](int i) { return String(i ? "ON THE CHS KEY" : "ALWAYS"); });
+        // SHRED: a fill at the bar's end (its own row)
+        choice("SHRED", "shr_move", lbx::SH_N, [](int i) { return String(lbx::shredName(i)); });
+        choice("EVERY", "shr_every", 5, [](int i) { static const char* N[5] = {"BY THE SHR KEY", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"}; return String(N[jlimit(0, 4, i)]); });
+        choice("LENGTH", "shr_len", 3, [](int i) { static const char* N[3] = {"1/4 BAR", "1/2 BAR", "1 BAR"}; return String(N[jlimit(0, 2, i)]); });
         // PRINT: the variation into the pattern playing (its break lane), CHAOS off; UNDO puts the pattern and AMOUNT back
         struct Undo { bool has = false; int pi = 0; lbx::Pattern pat; float amt = 0; };
         auto undo = std::make_shared<Undo>();
@@ -1635,19 +1757,21 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
             view->repaint();
         };
         b->layout = [view, ks, sels, print, back](Box& bx) {
-            int kh = 86, kw = 74;
-            view->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 8);
-            place(*ks, 0, bx.getHeight() - kh, kw, kh);
+            int kh = 86, kw = 74, shr = 36, top = bx.getHeight() - shr - kh;
+            view->setBounds(0, 0, bx.getWidth(), top - 8);
+            place(*ks, 0, top, kw, kh);
             int x0 = 3 * kw + 12, sw = (bx.getWidth() - x0) / 2 - 4;
-            for (int i = 0; i < (int)sels->size(); ++i) {
+            for (int i = 0; i < 5; ++i) {
                 int col2 = i < 3 ? 0 : 1, row = i < 3 ? i : i - 3;
-                (*sels)[(size_t)i]->setBounds(x0 + col2 * (sw + 8), bx.getHeight() - kh + row * 29, sw, 26);
+                (*sels)[(size_t)i]->setBounds(x0 + col2 * (sw + 8), top + row * 29, sw, 26);
             }
             int px = x0 + sw + 8;
-            print->setBounds(px, bx.getHeight() - kh + 58, sw / 2 - 3, 26);
-            back->setBounds(px + sw / 2 + 3, bx.getHeight() - kh + 58, sw - sw / 2 - 3, 26);
+            print->setBounds(px, top + 58, sw / 2 - 3, 26);
+            back->setBounds(px + sw / 2 + 3, top + 58, sw - sw / 2 - 3, 26);
+            int w3 = (bx.getWidth() - 16) / 3;   // SHRED's row
+            for (int i = 5; i < (int)sels->size(); ++i) (*sels)[(size_t)i]->setBounds((i - 5) * (w3 + 8), bx.getHeight() - 28, w3, 26);
         };
-        b->setSize(780, 330);   // four rows of 16 (64 steps) over the knobs
+        b->setSize(780, 370);   // four rows of 16 (64 steps) over the knobs, SHRED's row under them
         return std::unique_ptr<Component>(b);
     }
     if (id == "brkmix") {

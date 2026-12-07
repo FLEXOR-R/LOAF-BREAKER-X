@@ -137,6 +137,7 @@ int main(int argc, char** argv) {
     setParam(*p, "fx4_type", 6.0f); setParam(*p, "fx4_tgt", 3.0f); setParam(*p, "fx4_a", 0.3f); setParam(*p, "fx4_b", 0.4f); setParam(*p, "fx4_mix", 0.6f);
     setParam(*p, "c_seed", 7.0f);
     setParam(*p, "c_evolve", 2.0f);
+    setParam(*p, "shr_move", 1.0f); setParam(*p, "shr_every", 2.0f);
     head.bpm = 172;
     p->selectBreak(0);
     p->storeKickMem(0); p->storeKickMem(2);
@@ -144,7 +145,7 @@ int main(int argc, char** argv) {
     p->engine.nextPattern.store(7);
     play(*p, head, 6.0);   // (the pattern before, 4 bars, plays out first)
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx", "build"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});

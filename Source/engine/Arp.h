@@ -37,7 +37,7 @@ public:
                 if (a == AX_RISE && !s.on && s.sweep > 0) tgt = 1.0f;   // RISE stays while its sweep comes back down
                 s.amt += (tgt - s.amt) * fadeK;
                 if (s.amt < 1e-4f && !s.on) s.amt = 0;
-                if (s.on) { s.held += 1.0; s.sweep = (float)std::min(1.0, s.held / bar); }
+                if (s.on) { s.held += 1.0; s.sweep = (float)std::min(1.0, s.held / (a == AX_RISE ? bar * riseBars : bar)); }
                 else if (a == AX_RISE && s.sweep > 0) s.sweep = std::max(0.0f, s.sweep - (float)(4.0 / bar));   // RETURN: a quarter bar
                 else if (s.amt == 0) s.sweep = 0;
             }
@@ -80,6 +80,8 @@ public:
         }
     }
     float sweepOf(int a) const { return st[a].sweep; }
+    double riseBars = 1.0;   // RISE's climb in bars (a key: one; BUILD: its length)
+    void cut(int a) { st[a].on = false; st[a].amt = 0; st[a].sweep = 0; st[a].held = 0; }
 
 private:
     float readJ(const std::vector<float>& b, float d) const {

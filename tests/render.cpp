@@ -425,6 +425,7 @@ int main(int argc, char** argv) {
         bool chKey = false;
         std::function<void(MixParams&)> mixSet;   // more settings for runLive
         const Break* splitB = nullptr;            // SPLIT's B for runLive
+        int liveSteps = 32;                       // how long runLive plays
         auto runLive = [&](const char* brkLane, uint32_t mask, int fromStep, int toStep, std::vector<float>& out, const char* kickLane = nullptr) {
             auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
@@ -437,7 +438,7 @@ int main(int argc, char** argv) {
             g->setMix(m);
             Transport t = h120;
             out.clear();
-            for (int b = 0; b < (int)(p16 * 32 / 256); ++b) {
+            for (int b = 0; b < (int)(p16 * liveSteps / 256); ++b) {
                 double st = (double)(b * 256) / p16;
                 g->liveUi.store(st >= fromStep && st < toStep ? mask : 0u);
                 float l[256], r[256];
@@ -518,6 +519,45 @@ int main(int argc, char** argv) {
         double on4 = diffAt(x, 4.5), on12 = diffAt(x, 12.5);
         std::printf("KIL LINK: a reverb off while killed: %.5f (killed) %.4f (not); on only then: %.5f (not) %.4f (killed)\n", off12, off20, on4, on12);
         CHECK(off12 < 1e-6 && off20 > 1e-3 && on4 < 1e-6 && on12 > 1e-3, "KIL's LINK");
+        // BUILD and DROP: armed at 18, the build bar 3 (32-47) on slice 0: 1/8 rolls, then 1/16, then 1/32; a 1/8 GAP; the
+        // DROP at 48 on the same pattern from its start
+        {
+            liveSteps = 52;
+            mixSet = [](MixParams& m) { m.buildBars = 1; m.buildStyle = BS_ROLLS; m.buildGap = 2; m.buildAfter = 0; };
+            runLive(loop, pfBit(PF_BLD), 18, 19, x);
+            mixSet = nullptr;
+            float pre = where(x, 20.5), r8 = where(x, 34.5), r8b = where(x, 36.5), r32 = where(x, 44.25), gap = std::fabs(at(x, 46.5)),
+                  d1 = where(x, 48.5), d2 = where(x, 50.5);
+            runLive(loop, 0, 0, 0, ref);
+            float n48 = where(ref, 48.5);
+            liveSteps = 32;
+            std::printf("BUILD: before %.2f; the 1/8 rolls %.2f %.2f; the 1/32 %.2f; the GAP %.4f; the DROP %.2f %.2f (without it %.2f)\n",
+                        pre, r8, r8b, r32, gap, d1, d2, n48);
+            CHECK(std::fabs(pre - 20.5f) < 0.3f && std::fabs(r8 - 0.5f) < 0.3f && std::fabs(r8b - 0.5f) < 0.3f && std::fabs(r32 - 0.25f) < 0.2f &&
+                  gap < 1e-3f && std::fabs(d1 - 0.5f) < 0.3f && std::fabs(d2 - 2.5f) < 0.3f && std::fabs(n48 - 16.5f) < 0.3f, "BUILD and DROP");
+        }
+        // SHRED, every bar, its last quarter (steps 12-15, 28-31): STUTTER 1/32 on slice 12, REVERSE 15 14 13 12 turned round,
+        // OCT UP twice as fast, TAPE STOP slowing to a halt; the rest of the bar as it is
+        {
+            auto shred = [&](int mv, std::vector<float>& o) {
+                mixSet = [mv](MixParams& m) { m.shredMove = mv; m.shredEvery = 1; m.shredLen = 0; };
+                runLive(loop, 0, 0, 0, o);
+                mixSet = nullptr;
+            };
+            shred(SH_STUTTER, x);
+            float st0 = where(x, 10.5), st1 = where(x, 13.25), st2 = where(x, 14.75);
+            shred(SH_REVERSE, x);
+            float rv0 = where(x, 12.25), rv1 = where(x, 15.25);
+            shred(SH_OCT, x);
+            float oc = where(x, 13.25);
+            shred(SH_TAPE, x);
+            float tp1 = where(x, 13.0), tp2 = where(x, 15.9), tpBack = where(x, 16.5);
+            std::printf("SHRED: STUTTER before %.2f, in %.2f %.2f; REVERSE %.2f %.2f; OCT UP %.2f; TAPE STOP %.2f %.2f, after %.2f\n", st0, st1, st2, rv0, rv1, oc, tp1, tp2, tpBack);
+            CHECK(std::fabs(st0 - 10.5f) < 0.3f && std::fabs(st1 - 12.25f) < 0.2f && std::fabs(st2 - 12.25f) < 0.2f, "SHRED STUTTER");
+            CHECK(std::fabs(rv0 - 15.75f) < 0.3f && std::fabs(rv1 - 12.75f) < 0.3f, "SHRED REVERSE");
+            CHECK(std::fabs(oc - 13.5f) < 0.3f, "SHRED OCT UP");
+            CHECK(tp1 < 13.2f && tp2 < 15.0f && std::fabs(tpBack - 16.5f) < 0.3f, "SHRED TAPE STOP");
+        }
         // SPLIT: B a ramp going down (its value negative): bar 1 from A, bar 2 from B at B's own slices, a HOLD over the
         // switch B's slice; without B the bar A's
         {

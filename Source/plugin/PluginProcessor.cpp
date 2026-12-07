@@ -132,6 +132,20 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         pct((id + "_mix").toRawUTF8(), ("FX " + n + " Mix").toRawUTF8(), 0.35f);
     }
     // the black keys' settings
+    // BUILD and DROP
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_bars", 1}, "Build Bars", StringArray{"1 BAR", "2 BARS", "4 BARS"}, 1));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_style", 1}, "Build Style", StringArray{"ROLLS + RISE", "ROLLS", "RISE"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_drums", 1}, "Build Drums", StringArray{"KEEP", "NO KICK", "NONE"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_gap", 1}, "Build Gap", StringArray{"OFF", "1/16", "1/8", "1/4", "1/2 BAR", "1 BAR"}, 2));
+    {
+        StringArray after{"SAME", "NEXT"};
+        for (int i = 1; i <= 16; ++i) after.add("P" + String(i));
+        v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bld_after", 1}, "Build After", after, 0));
+    }
+    // SHRED
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_move", 1}, "Shred Move", StringArray{"STUTTER", "DRILL", "REVERSE", "TAPE STOP", "OCT UP", "SNARE RUSH"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_every", 1}, "Shred Every", StringArray{"BY THE KEY", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_len", 1}, "Shred Length", StringArray{"1/4 BAR", "1/2 BAR", "1 BAR"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"duck_spare", 1}, "Duck Spare", StringArray{"OFF", "SNARES", "HATS", "SNARES + HATS"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"r_start", 1}, "Rolls Start", StringArray{"NEXT 16TH", "NOW", "NEXT 8TH", "NEXT BEAT"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kbr_mode", 1}, "Kill Break Mode", StringArray{"CUT", "FADE"}, 0));
@@ -192,7 +206,7 @@ Processor::Processor()
                     "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "k_scream", "k_wreck", "k_wramt", "k_wrtone", "k_wrmix",
                     "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode",
-                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare"})
+                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len"})
         more[id] = g(id);
     for (int i = 1; i <= 4; ++i)
         for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
@@ -312,6 +326,10 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.chaos.amount = mv("c_amt"); m.chaos.rev = mv("c_rev"); m.chaos.rolls = mv("c_rolls"); m.chaos.seed = (int)mv("c_seed");
     m.chaos.evolve = (int)mv("c_evolve"); m.chaos.target = (int)mv("c_target"); m.chaos.where = (int)mv("c_where");
     m.chaosOnKey = (int)mv("c_mode") == 1;
+    { static const int BB[3] = {1, 2, 4}; m.buildBars = BB[jlimit(0, 2, (int)mv("bld_bars"))]; }
+    m.buildStyle = (int)mv("bld_style"); m.buildDrums = (int)mv("bld_drums"); m.buildGap = (int)mv("bld_gap"); m.buildAfter = (int)mv("bld_after");
+    { static const int SE[5] = {0, 1, 2, 4, 8}; m.shredEvery = SE[jlimit(0, 4, (int)mv("shr_every"))]; }
+    m.shredMove = (int)mv("shr_move"); m.shredLen = (int)mv("shr_len");
     m.rollStart = (int)mv("r_start"); m.kbrMode = (int)mv("kbr_mode"); m.kilLink = (int)mv("kil_link"); m.kilLinkMode = (int)mv("kil_lmode");
     static const char* FXID[4][6] = {{"fx1_type", "fx1_tgt", "fx1_a", "fx1_b", "fx1_c", "fx1_mix"}, {"fx2_type", "fx2_tgt", "fx2_a", "fx2_b", "fx2_c", "fx2_mix"},
                                      {"fx3_type", "fx3_tgt", "fx3_a", "fx3_b", "fx3_c", "fx3_mix"}, {"fx4_type", "fx4_tgt", "fx4_a", "fx4_b", "fx4_c", "fx4_mix"}};

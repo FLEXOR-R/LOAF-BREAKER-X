@@ -197,6 +197,15 @@ private:
 // an FX slot's knob values as the effect reads them (1.4 s, 1/8, 1.2 kHz ...)
 juce::String fxValueText(int type, int knob, float v);
 
+// BUILD and DROP over time: its bars, the rolls' parts (1/8 1/16 1/32), RISE climbing, the GAP, the DROP; where it is
+class BuildView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+private:
+    juce::int64 signature() override;
+};
+
 // CHAOS: the break lane of the pattern playing, step by step, what CHAOS makes of each (another slice of its role, turned
 // round, rolled), drawn from the same hash the sound uses: what you see is what plays this loop
 class ChaosView : public Curve {

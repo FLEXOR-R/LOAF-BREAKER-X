@@ -831,6 +831,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("chaos", "CHAOS", th::snare);
     chip("sculpt", "SCULPT", th::kick);
     chip("fx", "FX", th::fx);
+    chip("build", "BUILD", th::kick);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -849,6 +850,8 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
         pd->changed = [this, i](bool on) { proc.padSet(i, on); };
         pd->lit = [this, i] {
             int f = proc.padFn[i].load();
+            if (f == lbx::PF_BLD) return proc.engine.buildNow.load() > 0;   // lit from armed to the drop
+            if (f == lbx::PF_SHR) return proc.engine.shredNow.load() || proc.padIsOn(i);
             return f != lbx::PF_NONE && (proc.padIsOn(i) || (proc.engine.liveNow.load() & lbx::pfBit(f)) != 0);
         };
         pd->latched = [this, i] { return proc.padLatch[i]; };
@@ -989,7 +992,8 @@ void Main::presetMenu() {
 static Colour padCol(int f) {
     switch (f) {
         case lbx::PF_R8: case lbx::PF_R16: case lbx::PF_R32: return th::accent;
-        case lbx::PF_KIL: case lbx::PF_X2: case lbx::PF_X4: case lbx::PF_TRI: return th::kick;
+        case lbx::PF_KIL: case lbx::PF_X2: case lbx::PF_X4: case lbx::PF_TRI: case lbx::PF_BLD: return th::kick;
+        case lbx::PF_SHR: return th::snare;
         case lbx::PF_BMX: case lbx::PF_CHS: return th::snare;
         case lbx::PF_RISE: case lbx::PF_DIVE: case lbx::PF_RADIO: case lbx::PF_JET: case lbx::PF_PAN: case lbx::PF_BOOM: return th::fx;
         case lbx::PF_NONE: return th::dim;
@@ -1018,6 +1022,7 @@ void Main::padMenu(int i) {
     group("THE BREAK", {lbx::PF_REV, lbx::PF_HLF, lbx::PF_FRZ, lbx::PF_GAT, lbx::PF_VNL, lbx::PF_DUB, lbx::PF_RND, lbx::PF_CHS, lbx::PF_KBR, lbx::PF_BMX});
     group("THE ARP'S EFFECTS (ON THE BREAK)", {lbx::PF_RISE, lbx::PF_DIVE, lbx::PF_RADIO, lbx::PF_JET, lbx::PF_PAN, lbx::PF_BOOM});
     group("THE KICK", {lbx::PF_KIL, lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI});
+    group("THE TRACK", {lbx::PF_BLD, lbx::PF_SHR});
     m.addSeparator();
     m.addItem(1 + lbx::PF_NONE, "NOTHING", true, fn == lbx::PF_NONE);
     m.addItem(1000, "LATCH (a press on, a press off)", true, proc.padLatch[i]);
@@ -1156,6 +1161,7 @@ void Main::resized() {
     keep.setBounds(X + 712, 68, 110, 30);
     chips[10]->setBounds(X + 830, 69, 100, 28);   // BREAK MIX
     chips[11]->setBounds(X + 936, 69, 80, 28);    // CHAOS
+    chips[14]->setBounds(X + 1022, 69, 80, 28);   // BUILD
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
@@ -1274,7 +1280,7 @@ void Main::paint(Graphics& g) {
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
                        "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
-                   chips[11]->getRight() + 12, 68, Editor::W - 16 - chips[11]->getRight() - 12, 30, Justification::centredLeft, true);
+                   chips[14]->getRight() + 12, 68, Editor::W - 16 - chips[14]->getRight() - 12, 30, Justification::centredLeft, true);
     }
     // the patterns
     g.setColour(th::dim);

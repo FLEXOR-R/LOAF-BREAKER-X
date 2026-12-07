@@ -40,7 +40,7 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt fx (MasterView: the short-term loudness and the limiter's
+kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt fx build (MasterView: the short-term loudness and the limiter's
 reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
@@ -80,6 +80,24 @@ X2 GAT CHS KIL KBR; TRI X4 X2 CHS KIL KBR latched), the
 state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
+
+SHRED (7 Dec 2026, the FM-1's HOME › SHRED, in the CHAOS window): MixParams shredMove (SH_*) shredEvery (bars, 0 by the
+key) shredLen (shredSteps 4 8 16); Engine.h `shredZone` (the bar's last LENGTH steps, begun when EVERY's bar or
+`shredArm`: PF_SHR's press), in onStep's break section: STUTTER / DRILL `fillRoll` 3 / 4 (rollHit 0.25 a step for 4,
+rollRate the max of key, build, fill), TAPE STOP rampBoth to 0 over the fill (no new slice in it, back at its end:
+`tapeOn`), REVERSE the fill's slices backwards and turned round, OCT UP +12, SNARE RUSH pickSlice R_S with x2 then x3.
+Not during a BUILD. `shredNow` lights the SHR key. Parameters shr_move shr_every shr_len; the CHAOS window's bottom row
+and its view's marks. CHAOS's MATH (each bar's first N 16ths) is left out: a lane's own length does it here.
+
+BUILD and DROP (7 Dec 2026, the FM-1's SONG › DROP / BUILD as a key): MixParams buildBars buildStyle (BS_*) buildDrums
+(BD_*) buildGap (buildGap16) buildAfter (0 SAME, 1 NEXT, 2.. P1..); Engine.h `bState` 0 / 1 armed (PF_BLD's press or
+`buildAsk`; again: off) / 2 building from the next bar (ps % 16 == 0) / 3 the GAP, `buildStep` at each step's start
+before the pattern is read: `buildRoll` 1/8 its first half, 1/16 the next quarter, 1/32 the rest (`rollRate` the key's
+or the build's, wherever rollNow was read), RISE on the arp over the build (ArpBank::riseBars, `cut`), the drums left out
+per DRUMS; the GAP silences every bus (gapG, 3 ms) and stops the break; the DROP sets the pattern, chooseKick, k0 = k.
+Stopped: all off. `buildNow` / `buildDone` for the window. Parameters bld_bars bld_style bld_drums bld_gap bld_after;
+the window `build` (BuildView: the parts, RISE, GAP, DROP, the playhead), its chip after CHAOS; the BLD key lit from
+armed to the drop. lbx_render: armed at 18, the rolls on slice 0, the GAP silent, the DROP's pattern from its start.
 
 The DUCK's SPARE (7 Dec 2026, the FM-1's D SPARE): MixParams.duckSpare (DS_OFF SNARE HAT BOTH); Breaks.h Voice.roles
 (the slice's own, R_*), `rolesSounding`; the mix loop's duck gain b = duckG + (1 - duckG) x spareG, spareG following the

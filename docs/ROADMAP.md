@@ -28,6 +28,8 @@ one day (the repository is LOAF LORD'S DEN).
   CUT / FADE, KIL's LINK to an FX slot.
 - **UNDO / REDO** of the patterns.
 - **SPLIT**: a pattern's bars 2 and 4 from another break.
+- **SHRED**: fills at the bar's end (STUTTER DRILL REVERSE TAPE STOP OCT UP SNARE RUSH), every N bars or by a key.
+- **BUILD and DROP**: a key or a button, the rolls and RISE, the GAP, the DROP on any pattern.
 - **The DUCK's SPARE**: snares, hats or both left whole by the duck.
 - **Kick memories**: M1-M8, each pattern its kick.
 - **The drums' lab**: SNAP, DROP / METAL / SPREAD, CLAP / NOISE / BODY layers, GATE, presets for each drum.
@@ -37,7 +39,7 @@ one day (the repository is LOAF LORD'S DEN).
 
 ## Next (FLEXOR to order)
 
-1. **The live of LOAF BREAKER**: CHAOS's MATH, SHRED's moves, BUILD and DROP.
+1. **The live of LOAF BREAKER**: BUILD's own kick and break at the drop; more SHRED moves.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), D+; the drums' presets chosen by ear.
 3. **For the DAW**: more effects in the chain.
 4. **The look and the name**.
