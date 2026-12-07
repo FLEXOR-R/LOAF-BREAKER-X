@@ -105,6 +105,12 @@ int main(int argc, char** argv) {
     play(*p, head, 2.0);
     ed->content().editPattern(11);
     shoot(*ed, "06_poly", {{"seq", {0, 244, W, 318}}});
+    // 7 the DAW: CLIP GATE waiting for a clip's note, the loudness, the MIDI chip
+    setParam(*p, "daw", 1.0f);
+    p->engine.nextPattern.store(1);
+    play(*p, head, 2.0);
+    ed->content().editPattern(1);
+    shoot(*ed, "07_daw", {{"header", {0, 0, W, 62}}, {"patbar", {0, 246, W, 38}}});
     ed.reset();
     return 0;
 }

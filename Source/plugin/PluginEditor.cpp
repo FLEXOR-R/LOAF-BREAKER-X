@@ -840,7 +840,9 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     dawSel.label = "DAW"; dawSel.labelW = 30;
     dawSel.text = [this] {
         static const char* N[3] = {"OFF", "CLIP GATE", "MIDI ONLY"};
-        return String(N[jlimit(0, 2, (int)proc.params.getRawParameterValue("daw")->load())]);
+        int m = jlimit(0, 2, (int)proc.params.getRawParameterValue("daw")->load());
+        if (m == 1 && proc.hostPlaying.load()) return String(proc.dawHeard.load() ? "CLIP: HEARD" : "CLIP: WAITING");
+        return String(N[m]);
     };
     dawSel.step = [this](int d, bool) {
         auto* q = proc.params.getParameter("daw");
@@ -1016,13 +1018,6 @@ void Main::paint(Graphics& g) {
     g.setColour(sync ? th::hat : th::dim);
     g.setFont(th::font(11, 1));
     g.drawText(sync ? "HOST SYNC" : "BPM  (DRAG)", tr.withTrimmedTop(28), Justification::centred, false);
-    // CLIP GATE waiting for a note: the DAW selector says so
-    if ((int)proc.params.getRawParameterValue("daw")->load() == 1 && sync) {
-        bool heard = proc.dawHeard.load();
-        g.setColour(heard ? th::hat : th::snare);
-        g.setFont(th::font(10, 2));
-        g.drawText(heard ? "HEARD" : "WAITING FOR A NOTE", dawSel.getBounds().translated(0, 26).withHeight(14), Justification::centred, false);
-    }
     // the loudness (shown only): short-term, integrated since the host started, the true peak; a click: again
     {
         auto lb = loudBox.toFloat();
@@ -1212,7 +1207,6 @@ void Main::timerCallback() {
     repaint(tempo.getBounds());
     repaint(meter.expanded(2));
     repaint(loudBox.expanded(2));
-    repaint(dawSel.getBounds().translated(0, 26).withHeight(16));
     repaint(Rectangle<int>(16, 250, 80 + 16 * 36, 32));
     repaint(Rectangle<int>(360, 10, 270, 46));
     for (auto* p : pads) p->repaint();

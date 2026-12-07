@@ -120,14 +120,44 @@ struct Delay {
     void reset() { std::fill(b, b + N, 0.0f); }
 };
 
-// the master's ceiling: a look-ahead limiter. The signal waits `look` samples while the gain comes down to meet its
-// peak, so nothing is clipped (no distortion: nothing folds back), then lets go over `release`. Stereo linked.
+// the peak between samples: the signal rebuilt at 1/4, 1/2 and 3/4 of the way to the next sample (a 12-tap windowed
+// sinc), as a DAC will; what a true-peak meter reads
+struct InterPeak {
+    float h[3][12];
+    float xl[12] = {}, xr[12] = {};
+    int w = 0;
+    InterPeak() {
+        for (int p = 0; p < 3; ++p)
+            for (int k = 0; k < 12; ++k) {
+                double d = (k - 6) + 1.0 - (p + 1) * 0.25;   // from the point rebuilt, in samples
+                double sc = std::sin(3.141592653589793 * d) / (3.141592653589793 * d);
+                h[p][k] = (float)(sc * (0.5 + 0.5 * std::cos(3.141592653589793 * d / 6.5)));
+            }
+    }
+    // the largest of the last samples' neighbourhood (6 samples late: the filter's centre)
+    float run(float l, float r) {
+        xl[w] = l; xr[w] = r;
+        w = (w + 1) % 12;
+        float pk = std::max(std::fabs(xl[(w + 5) % 12]), std::fabs(xr[(w + 5) % 12]));
+        for (int p = 0; p < 3; ++p) {
+            float a = 0, b = 0;
+            for (int k = 0; k < 12; ++k) { int j = (w + k) % 12; a += xl[j] * h[p][k]; b += xr[j] * h[p][k]; }
+            pk = std::max(pk, std::max(std::fabs(a), std::fabs(b)));
+        }
+        return pk;
+    }
+};
+
+// the master's ceiling: a look-ahead limiter on the true peak (between the samples too). The signal waits `look`
+// samples while the gain comes down to meet its peak, so nothing is clipped (no distortion: nothing folds back), then
+// lets go over `release`. Stereo linked.
 class Limiter {
 public:
     void prepare(float fs, float lookMs = 1.5f, float releaseMs = 80.0f) {
-        look = std::clamp((int)(fs * lookMs * 0.001f), 1, kMax - 1);
+        look = std::clamp((int)(fs * lookMs * 0.001f), 8, kMax - 8);
         rel = 1.0f - std::exp(-1.0f / (fs * releaseMs * 0.001f));
-        dl.set(look); dr.set(look); dl.reset(); dr.reset();
+        dl.set(look - 6); dr.set(look - 6); dl.reset(); dr.reset();   // (the peak finder is 6 samples late already)
+        ip = InterPeak();
         std::fill(need, need + kMax, 1.0f);
         g = 1; w = 0;
     }
@@ -135,14 +165,15 @@ public:
     float ceiling = 0.966f;   // -0.3 dB
     // in place; returns the gain applied (meters)
     float run(float& l, float& r) {
-        float pk = std::max(std::fabs(l), std::fabs(r));
+        float pk = ip.run(l, r);
+        float l6 = ip.xl[(ip.w + 5) % 12], r6 = ip.xr[(ip.w + 5) % 12];   // the sample at the peak finder's centre
         need[w] = pk > ceiling ? ceiling / pk : 1.0f;
         w = w + 1 == look ? 0 : w + 1;
         float m = 1.0f;   // the least gain asked within the look-ahead
         for (int i = 0; i < look; ++i) m = std::min(m, need[i]);
         if (m < g) g = std::max(m, g - (g - m) * 4.0f / (float)look);   // down fast enough to meet the peak in time
         else g += (m - g) * rel;
-        l = dl.run(l) * g; r = dr.run(r) * g;
+        l = dl.run(l6) * g; r = dr.run(r6) * g;
         if (std::fabs(l) > ceiling) l = l > 0 ? ceiling : -ceiling;   // (the ramp's last sample, rarely)
         if (std::fabs(r) > ceiling) r = r > 0 ? ceiling : -ceiling;
         return g;
@@ -151,6 +182,7 @@ private:
     static constexpr int kMax = 512;
     Delay<kMax> dl, dr;
     float need[kMax];
+    InterPeak ip;
     float g = 1, rel = 0.001f;
     int look = 64, w = 0;
 };

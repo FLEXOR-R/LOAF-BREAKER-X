@@ -24,7 +24,7 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
   L_BREAK L_BK L_BS L_BH L_BFX L_KICK L_SNARE L_HAT L_CLAP, each `len` 1-64, Step v vel chance pitch rat flags; the
   B. lanes win over BREAK, S then K then H, PICK; ratchets as timed events; PatternQueue: whole patterns from the UI,
   no lock; wantBreak / wantSample atomics; the drums and break delayed kKickLag 16 to meet the kick's FIR, then Dsp.h's
-  Limiter (1.5 ms look-ahead, -0.3 dB): latency() told to the host; stems: kick, drums, break, out of the main when on), Presets.h (kicks, `lane()` strings, 16 patterns), Wav.h.
+  Limiter (1.5 ms look-ahead, -0.3 dB on the true peak: InterPeak rebuilds 3 points between samples): latency() told to the host; stems: kick, drums, break, out of the main when on), Presets.h (kicks, `lane()` strings, 16 patterns), Wav.h.
 - `Source/plugin/`: PluginProcessor (parameters in APVTS; outputs Kick, Drums, Break off by default; `model[16]` the UI's patterns, `commit` to the engine;
   breaks never freed while it runs, `slots` the audio thread's view; imports through AudioFormatManager; the state:
   the patterns binary base64, the imported breaks and samples as FLAC; MIDI 0-15 patterns, 36 38 42 46 39 drums, 48 up

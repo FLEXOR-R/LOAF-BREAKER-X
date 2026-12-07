@@ -274,8 +274,13 @@ int main(int argc, char** argv) {
         MixParams m; m.master = 3.2f; g->setMix(m);
         std::vector<float> L = run(*g, host, fs, fs * 3);
         float pk = 0; for (float v : L) pk = std::max(pk, std::fabs(v));
-        std::printf("the master at 4x: peak %.3f, the limiter down to %.2f; latency %d samples\n", pk, g->limitGain.load(), g->latency());
+        Loudness lm; lm.prepare(fs);
+        std::vector<float> R2 = L;
+        lm.run(L.data(), R2.data(), (int)L.size());
+        std::printf("the master at 4x: peak %.3f, true peak %.2f dBTP, the limiter down to %.2f; latency %d samples\n", pk,
+                    lm.truePeakDb(), g->limitGain.load(), g->latency());
         CHECK(pk <= 0.9661f, "the limiter let %.3f through", pk);
+        CHECK(lm.truePeakDb() <= 0.0f, "the limiter let a true peak of %.2f dBTP through", lm.truePeakDb());
     }
     // outputs of their own: the break on its own, out of the main
     {
