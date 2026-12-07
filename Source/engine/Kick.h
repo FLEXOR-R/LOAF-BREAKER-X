@@ -2,7 +2,7 @@
 // what goes into the distortion, DRIVE and DISTO bend it, the SUB SPLIT keeps the lows under X FREQ clean. The whole
 // voice runs at 4x the host's rate and comes down through a long FIR: the distortion's harmonics don't fold back.
 #pragma once
-#include "Dsp.h"
+#include "Sample.h"
 
 namespace lbx {
 
@@ -23,6 +23,9 @@ struct KickParams {
     float eqLow = 0.0f, eqMid = 0.0f, eqHigh = 0.0f;   // dB, into the distortion
     float eqMidHz = 400.0f;
     float level = 0.8f;      // 0..1
+    float body = 1.0f;       // 0..1: the synthesized kick (0: the sample alone)
+    float smpLevel = 1.0f;   // 0..1: an imported kick, a layer into the PRE EQ and the distortion
+    float smpTune = 0.0f;    // semitones
 };
 
 class Kick {
@@ -46,7 +49,12 @@ public:
             xLo1.lowpass(hs, p.xfreq, 0.707f); xLo2.lowpass(hs, p.xfreq, 0.707f);
         }
     }
-    void trigger(float velocity = 1.0f) {
+    void setSample(const SampleData* s) { smp = s; }
+    const SampleData* sample() const { return smp; }
+    void trigger(float velocity = 1.0f, float pitchSemis = 0.0f) {
+        pm = semis(pitchSemis);
+        spos = 0;
+        sOn = smp != nullptr;
         on = true;
         t = 0;
         vel = velocity;
@@ -80,7 +88,7 @@ private:
             return y4 = c;
         float ts = t / hs;
         t += 1.0f;
-        float f = p.tune * semis(p.drop * std::exp(-ts * 1000.0f / std::max(p.dropMs, 1.0f)));
+        float f = p.tune * pm * semis(p.drop * std::exp(-ts * 1000.0f / std::max(p.dropMs, 1.0f)));
         ph += f / hs;
         if (ph >= 1) ph -= 1;
         float body = std::sin(2 * kPi * ph);
@@ -93,8 +101,15 @@ private:
             float n = clickN.next();
             click = p.click * (0.6f * n * std::exp(-ts / 0.0012f) + std::sin(2 * kPi * 2800.0f * ts) * std::exp(-ts / 0.002f));
         }
-        float x = (body + punch) * amp + click;
-        if (amp < 0.00002f && ts > 0.05f) on = false;   // (-94 dB: past the distortion still inaudible)
+        float x = ((body + punch) * amp + click) * p.body;
+        if (sOn) {   // the sample at 4x (linear: what it adds above the host's Nyquist the FIR takes out)
+            float a, b;
+            smp->at(spos, a, b);
+            x += 0.5f * (a + b) * p.smpLevel;
+            spos += smp->rate / hs * semis(p.smpTune) * pm;
+            if (spos >= (float)smp->len() - 1) sOn = false;
+        }
+        if (amp < 0.00002f && ts > 0.05f && !sOn) on = false;   // (-94 dB: past the distortion still inaudible)
         // the SUB SPLIT: the lows under X FREQ go round the distortion
         float lows = 0;
         if (p.xfreq > 0) {
@@ -109,56 +124,62 @@ private:
         return y4 = (x + lows) * p.level * vel + c;
     }
     // the shapes and their antiderivatives: the distortion is taken as (F(x) - F(x')) / (x - x') between two samples
-    // (first-order antiderivative anti-aliasing), on top of the 4x: what it adds past Nyquist falls far faster
-    static float logcosh(float y) { float a = std::fabs(y); return a + std::log1p(std::exp(-2.0f * a)) - 0.69314718f; }
-    float f(float x) const {
-        float d = p.disto;
+    // (first-order antiderivative anti-aliasing), on top of the 4x: what it adds past Nyquist falls far faster. In
+    // double: the difference of two close values divided by a small step would turn float's rounding (and each
+    // machine's own maths library) into noise.
+    static double logcosh(double y) { double a = std::fabs(y); return a + std::log1p(std::exp(-2.0 * a)) - 0.6931471805599453; }
+    double f(double x) const {
+        double d = p.disto;
         switch (p.type) {
-        case DT_CLIP: { float c = 1.0f - 0.85f * d; return clampf(x, -c, c) / c * 0.8f; }
-        case DT_TANH: { float a = 1.0f + 4.0f * d; return std::tanh(a * x) * 0.85f; }
-        case DT_FOLD: { float v = 1.0f + 3.0f * d; return std::sin(v * x) * 0.85f; }
-        case DT_RECT: { float th = std::tanh(x); return (th + d * (std::fabs(th) - 0.5f)) * 0.85f; }
-        case DT_TUBE: { float a = 1.0f + 2.0f * d; return (x >= 0 ? std::tanh(x) : std::tanh(a * x) / a) * 0.85f; }
-        case DT_CRUSH: { float q = crushQ(), v = clampf(x, -1.0f, 1.0f); return std::round(v * q) / q * 0.85f; }
+        case DT_CLIP: { double c = 1.0 - 0.85 * d; return std::clamp(x, -c, c) / c * 0.8; }
+        case DT_TANH: { double a = 1.0 + 4.0 * d; return std::tanh(a * x) * 0.85; }
+        case DT_FOLD: { double v = 1.0 + 3.0 * d; return std::sin(v * x) * 0.85; }
+        case DT_RECT: { double th = std::tanh(x); return (th + d * (std::fabs(th) - 0.5)) * 0.85; }
+        case DT_TUBE: { double a = 1.0 + 2.0 * d; return (x >= 0 ? std::tanh(x) : std::tanh(a * x) / a) * 0.85; }
+        case DT_CRUSH: { double q = crushQ(), v = std::clamp(x, -1.0, 1.0); return std::round(v * q) / q * 0.85; }
         }
         return std::tanh(x);
     }
-    float F(float x) const {
-        float d = p.disto;
+    double F(double x) const {
+        double d = p.disto;
         switch (p.type) {
         case DT_CLIP: {
-            float c = 1.0f - 0.85f * d, a = std::fabs(x);
-            return 0.8f / c * (a <= c ? 0.5f * x * x : c * a - 0.5f * c * c);
+            double c = 1.0 - 0.85 * d, a = std::fabs(x);
+            return 0.8 / c * (a <= c ? 0.5 * x * x : c * a - 0.5 * c * c);
         }
-        case DT_TANH: { float a = 1.0f + 4.0f * d; return 0.85f / a * logcosh(a * x); }
-        case DT_FOLD: { float v = 1.0f + 3.0f * d; return -0.85f / v * std::cos(v * x); }
-        case DT_RECT: { float lc = logcosh(x); return 0.85f * (lc + d * ((x < 0 ? -lc : lc) - 0.5f * x)); }
-        case DT_TUBE: { float a = 1.0f + 2.0f * d; return 0.85f * (x >= 0 ? logcosh(x) : logcosh(a * x) / (a * a)); }
+        case DT_TANH: { double a = 1.0 + 4.0 * d; return 0.85 / a * logcosh(a * x); }
+        case DT_FOLD: { double v = 1.0 + 3.0 * d; return -0.85 / v * std::cos(v * x); }
+        case DT_RECT: { double lc = logcosh(x); return 0.85 * (lc + d * ((x < 0 ? -lc : lc) - 0.5 * x)); }
+        case DT_TUBE: { double a = 1.0 + 2.0 * d; return 0.85 * (x >= 0 ? logcosh(x) : logcosh(a * x) / (a * a)); }
         case DT_CRUSH: {
             // the staircase's integral: m the step, u = |x| q; past 1 the top step runs on
-            float q = crushQ(), ax = std::fabs(x), over = 0;
-            if (ax > 1.0f) { over = ax - 1.0f; ax = 1.0f; }
-            float u = ax * q, m = std::round(u);
-            return 0.85f * ((m * u - 0.5f * m * m) / (q * q) + over * std::round(q) / q);
+            double q = crushQ(), ax = std::fabs(x), over = 0;
+            if (ax > 1.0) { over = ax - 1.0; ax = 1.0; }
+            double u = ax * q, m = std::round(u);
+            return 0.85 * ((m * u - 0.5 * m * m) / (q * q) + over * std::round(q) / q);
         }
         }
         return logcosh(x);
     }
-    float crushQ() const { return std::round(std::exp2(7.0f - 5.0f * p.disto)); }
-    float shape(float x) {
-        float dx = x - xPrev, y;
-        float Fx = F(x);
-        if (std::fabs(dx) > 1e-4f) y = (Fx - FPrev) / dx;
-        else y = f(0.5f * (x + xPrev));
+    double crushQ() const { return std::round(std::exp2(7.0 - 5.0 * (double)p.disto)); }
+    float shape(float xf) {
+        double x = xf, dx = x - xPrev, y;
+        double Fx = F(x);
+        if (std::fabs(dx) > 1e-6) y = (Fx - FPrev) / dx;
+        else y = f(0.5 * (x + xPrev));
         xPrev = x; FPrev = Fx;
-        return y;
+        return (float)y;
     }
 
     KickParams p;
     float fs = 44100, hs = 176400;
     bool on = false;
-    float t = 0, ph = 0, vel = 1, y4 = 0, carry = 0, carryK = 0, xPrev = 0, FPrev = 0, dcX = 0, dcY = 0, dcK = 0.9995f;
+    float t = 0, ph = 0, vel = 1, y4 = 0, carry = 0, carryK = 0, dcX = 0, dcY = 0, dcK = 0.9995f;
+    double xPrev = 0, FPrev = 0;
     Rng clickN;
+    const SampleData* smp = nullptr;
+    float spos = 0, pm = 1;
+    bool sOn = false;
     Biquad eqL, eqM, eqH, toneLp, xLo1, xLo2;
     Down4 down;
 };

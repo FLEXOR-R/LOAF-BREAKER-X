@@ -11,13 +11,18 @@ Hardcore kicks, chopped breaks and drums, as a plugin of its own (VST3 and Stand
 sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
 
 - **The kick** runs at four times the host's rate, and every distortion (CLIP, TANH, FOLD, RECT, TUBE, CRUSH) is
-  anti-aliased on top of that: pushed to the maximum, what folds back stays 80-90 dB down. PRE EQ into the
-  distortion, SUB SPLIT to keep the lows clean, the kicks as the FM-1's (FLEXOR 12, TERROR, SPINE, GABBER ...).
-- **The break** is cut into 32 slices on an even grid and stays on the beat at any tempo; each step plays its own
-  slice, another one, holds or rests. Click a slice to hear it; MIDI notes 48-79 play them too.
-- **The pattern**: 32 steps, BREAK KICK SNARE HAT CLAP, eight patterns. In a DAW it follows the host's position to
-  the sample.
+  anti-aliased on top of that: pushed to the maximum, what folds back stays 90 dB down. PRE EQ into the distortion,
+  SUB SPLIT to keep the lows clean, the kicks as the FM-1's (FLEXOR 12, TERROR, SPINE, GABBER ...), your own kick
+  sample as a layer through it all.
+- **One sequencer for the break and the drums**: BREAK (which slice), B.KICK B.SNARE B.HAT (a kick, a snare, a hat of
+  the break: each slice's role is worked out, and you can change it), B.FX (REV TAPE OCT+ OCT- CUT RISE DIVE), KICK
+  SNARE HAT CLAP. Every lane its own length (1-64 steps), every step its velocity, chance, pitch, ratchet; 16
+  patterns, picked by MIDI notes 0-15 from the DAW. It follows the host's position to the sample.
+- **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
+  kept inside your project.
 - **Live**: ROLL 1/8, 1/16, 1/32, KILL KICK, KILL BREAK, the break's DJ filter, the DUCK.
+
+What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ![The window](docs/window.png)
 

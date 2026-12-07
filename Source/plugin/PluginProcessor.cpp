@@ -44,6 +44,9 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     f("k_eqmhz", "Kick Pre Mid Freq", 150.0f, 2000.0f, 340.0f, 500.0f, "Hz");
     f("k_eqh", "Kick Pre High", -12.0f, 12.0f, 2.0f, 1.0f, "dB");
     pct("k_level", "Kick Level", 0.8f);
+    pct("k_body", "Kick Body", 1.0f);
+    pct("k_smp", "Kick Sample", 1.0f);
+    f("k_smptune", "Kick Sample Tune", -12.0f, 12.0f, 0.0f, 1.0f, "st");
     // the drums
     const char* dn[3] = {"s", "h", "c"};
     const char* dl[3] = {"Snare", "Hat", "Clap"};
@@ -55,7 +58,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         f((id + "_tone").toRawUTF8(), (nm + " Tone").toRawUTF8(), 0.0f, 1.0f, 0.5f);
     }
     // the break and the mix
-    v.push_back(std::make_unique<AudioParameterInt>(ParameterID{"b_index", 1}, "Break", 0, 15, 0));
+    v.push_back(std::make_unique<AudioParameterInt>(ParameterID{"b_index", 1}, "Break", 0, 127, 0));
     pct("b_level", "Break Level", 0.8f);
     f("b_pitch", "Break Pitch", -12.0f, 12.0f, 0.0f, 1.0f, "st");
     f("b_filter", "Break Filter", -1.0f, 1.0f, 0.0f);
@@ -71,27 +74,31 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
 Processor::Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)),
       params(*this, nullptr, "LBX", layout()) {
-    // the breaks: index.txt's lines "n|NAME|BPM|BARS", each bn.wav
+    formats.registerBasicFormats();
+    // the built-in breaks: index.txt's lines "n|NAME|BPM|BARS", each bn.wav
     int sz = 0;
     const char* idx = BinaryData::getNamedResource("index_txt", sz);
-    StringArray lines = StringArray::fromLines(String::fromUTF8(idx, sz));
-    for (auto& ln : lines) {
+    for (auto& ln : StringArray::fromLines(String::fromUTF8(idx, sz))) {
         StringArray f = StringArray::fromTokens(ln, "|", "");
         if (f.size() < 4) continue;
         int n = 0;
         const char* w = BinaryData::getNamedResource(("b" + f[0] + "_wav").toRawUTF8(), n);
-        lbx::Break b;
-        if (!w || !lbx::readWav(w, (size_t)n, b)) continue;
-        b.name = f[1].toStdString(); b.bpm = f[2].getFloatValue(); b.bars = f[3].getIntValue();
-        b.normalize();
-        breaks.push_back(std::move(b));
+        auto b = std::make_unique<lbx::Break>();
+        if (!w || !lbx::readWav(w, (size_t)n, *b)) continue;
+        b->name = f[1].toStdString(); b->bpm = f[2].getFloatValue(); b->bars = f[3].getIntValue();
+        b->normalize();
+        b->analyse();
+        addBreak(std::move(b));
     }
-    lbx::defaultPatterns(engine.patterns);
+    publishBreaks();
+    lbx::defaultPatterns(model);
+    for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
     auto g = [&](const char* id) { return params.getRawParameterValue(id); };
     raw.k_tune = g("k_tune"); raw.k_drop = g("k_drop"); raw.k_dropms = g("k_dropms"); raw.k_decay = g("k_decay");
     raw.k_click = g("k_click"); raw.k_punch = g("k_punch"); raw.k_drive = g("k_drive"); raw.k_disto = g("k_disto");
     raw.k_type = g("k_type"); raw.k_tone = g("k_tone"); raw.k_xsub = g("k_xsub"); raw.k_eql = g("k_eql");
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
+    raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     for (int d = 0; d < 3; ++d)
@@ -99,17 +106,43 @@ Processor::Processor()
     raw.b_index = g("b_index"); raw.b_level = g("b_level"); raw.b_pitch = g("b_pitch"); raw.b_filter = g("b_filter");
     raw.duck = g("duck"); raw.swing = g("swing"); raw.m_kick = g("m_kick"); raw.m_drums = g("m_drums");
     raw.master = g("master"); raw.tempo = g("tempo");
+    startTimerHz(20);
+}
+
+Processor::~Processor() { stopTimer(); }
+
+lbx::Break* Processor::addBreak(std::unique_ptr<lbx::Break> b) {
+    owned.push_back(std::move(b));
+    list.push_back(owned.back().get());
+    return list.back();
+}
+void Processor::publishBreaks() {
+    for (size_t i = 0; i < slots.size(); ++i) slots[i].store(i < list.size() ? list[i] : nullptr);
+}
+int Processor::breakIndex() const {
+    return list.empty() ? -1 : jlimit(0, (int)list.size() - 1, (int)raw.b_index->load());
+}
+void Processor::selectBreak(int i) {
+    auto* q = params.getParameter("b_index");
+    q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
+}
+
+void Processor::commit(int i) {
+    if (!engine.queue.push(i, model[i])) pending |= 1u << i;
+    else pending &= ~(1u << i);
+}
+void Processor::timerCallback() {
+    for (int i = 0; i < lbx::kPatterns; ++i)
+        if (pending & (1u << i)) commit(i);
 }
 
 void Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
-    engine.prepare((float)sampleRate, samplesPerBlock);
-    brkShown = -1;
+    engine.prepare((float)sampleRate, jmax(samplesPerBlock, 1024));
 }
 
 void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     ScopedNoDenormals nd;
     int n = buf.getNumSamples();
-    // the settings, every block (cheap: a few filters' coefficients)
     auto v = [](std::atomic<float>* x) { return x->load(std::memory_order_relaxed); };
     lbx::KickParams k;
     k.tune = v(raw.k_tune); k.drop = v(raw.k_drop); k.dropMs = v(raw.k_dropms); k.decayMs = v(raw.k_decay);
@@ -117,6 +150,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     k.type = (int)v(raw.k_type); k.tone = v(raw.k_tone);
     float xs = v(raw.k_xsub); k.xfreq = xs < 30.0f ? 0.0f : xs;
     k.eqLow = v(raw.k_eql); k.eqMid = v(raw.k_eqm); k.eqMidHz = v(raw.k_eqmhz); k.eqHigh = v(raw.k_eqh); k.level = v(raw.k_level);
+    k.body = v(raw.k_body); k.smpLevel = v(raw.k_smp); k.smpTune = v(raw.k_smptune);
     engine.setKick(k);
     for (int d = 0; d < 3; ++d) {
         lbx::DrumParams dp;
@@ -127,23 +161,27 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.kick = v(raw.m_kick); m.drums = v(raw.m_drums); m.brk = v(raw.b_level); m.master = v(raw.master);
     m.brkPitch = v(raw.b_pitch); m.brkFilter = v(raw.b_filter); m.duck = v(raw.duck); m.swing = v(raw.swing); m.tempo = v(raw.tempo);
     engine.setMix(m);
-    int bi = breaks.empty() ? -1 : jlimit(0, (int)breaks.size() - 1, (int)v(raw.b_index));
-    if (bi != brkShown) { brkShown = bi; engine.setBreak(bi >= 0 ? &breaks[(size_t)bi] : nullptr); }
+    // the break (b_index may be automated: the slots are the audio thread's own view of the list)
+    int bi = jlimit(0, (int)slots.size() - 1, (int)v(raw.b_index));
+    const lbx::Break* b = slots[(size_t)bi].load();
+    if (!b) b = slots[0].load();
+    engine.wantBreak.store(b);
 
-    // MIDI: the drums and the slices
+    // MIDI: the patterns, the drums, the slices
     for (const auto meta : midi) {
         auto msg = meta.getMessage();
         int note = msg.getNoteNumber();
         if (msg.isNoteOn()) {
             float vel = msg.getFloatVelocity();
-            if (note == 36) engine.hit(0, vel);
+            if (note < lbx::kPatterns) engine.nextPattern.store(note);
+            else if (note == 36) engine.hit(0, vel);
             else if (note == 38 || note == 40) engine.hit(1, vel);
             else if (note == 42 || note == 44) engine.hit(2, vel);
             else if (note == 46) engine.hit(2, vel, true);
             else if (note == 39) engine.hit(3, vel);
-            else if (note >= 48 && note < 48 + lbx::kSteps) engine.heldSlice.store(note - 48);
+            else if (note >= 48) engine.heldSlice.store(note - 48);
         } else if (msg.isNoteOff()) {
-            if (note >= 48 && note < 48 + lbx::kSteps && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
+            if (note >= 48 && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
         }
     }
     midi.clear();
@@ -160,7 +198,13 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     hostPlaying.store(tr.hostPlaying);
     float* l = buf.getWritePointer(0);
     float* r = buf.getNumChannels() > 1 ? buf.getWritePointer(1) : l;
-    engine.process(l, r, n, tr);
+    // in pieces no longer than prepare's block (a host may send more than it said)
+    for (int i = 0; i < n;) {
+        int m2 = jmin(n - i, 1024);
+        engine.process(l + i, r + i, m2, tr);
+        if (tr.hostPlaying) tr.ppq += m2 * tr.bpm / 60.0 / getSampleRate();
+        i += m2;
+    }
 }
 
 void Processor::applyKickPreset(int i) {
@@ -168,8 +212,8 @@ void Processor::applyKickPreset(int i) {
     const lbx::KickPreset* K = lbx::kickPresets(nk);
     if (i < 0 || i >= nk) return;
     const lbx::KickParams& k = K[i].p;
-    auto set = [&](const char* id, float v) {
-        if (auto* q = params.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1(v));
+    auto set = [&](const char* id, float x) {
+        if (auto* q = params.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1(x));
     };
     set("k_tune", k.tune); set("k_drop", k.drop); set("k_dropms", k.dropMs); set("k_decay", k.decayMs);
     set("k_click", k.click); set("k_punch", k.punch); set("k_drive", k.drive); set("k_disto", k.disto);
@@ -177,22 +221,154 @@ void Processor::applyKickPreset(int i) {
     set("k_eql", k.eqLow); set("k_eqm", k.eqMid); set("k_eqmhz", k.eqMidHz); set("k_eqh", k.eqHigh); set("k_level", k.level);
 }
 
-// the state: the parameters, then each pattern's lanes as hex (two digits a step)
+// ---- imports ----
+
+bool Processor::canImport(const String& path) {
+    return File(path).hasFileExtension("wav;aif;aiff;flac;ogg;mp3");
+}
+
+bool Processor::readAudio(const File& f, double maxSecs, std::vector<float>& l, std::vector<float>& r, double& rate, String& err) {
+    std::unique_ptr<AudioFormatReader> rd(formats.createReaderFor(f));
+    if (!rd) { err = "NOT AN AUDIO FILE"; return false; }
+    rate = rd->sampleRate;
+    if (rate < 8000) { err = "BAD SAMPLE RATE"; return false; }
+    auto n = (int)jmin<int64>(rd->lengthInSamples, (int64)(maxSecs * rate));
+    if (n < 64) { err = "TOO SHORT"; return false; }
+    AudioBuffer<float> b((int)jmin(2u, rd->numChannels), n);
+    rd->read(&b, 0, n, 0, true, b.getNumChannels() > 1);
+    l.assign(b.getReadPointer(0), b.getReadPointer(0) + n);
+    const float* rp = b.getReadPointer(b.getNumChannels() > 1 ? 1 : 0);
+    r.assign(rp, rp + n);
+    return true;
+}
+
+String Processor::importBreak(const File& f) {
+    auto b = std::make_unique<lbx::Break>();
+    double rate = 44100;
+    String err;
+    if (!readAudio(f, 60.0, b->l, b->r, rate, err)) return err;
+    b->rate = (float)rate;
+    b->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 24).toStdString();
+    b->user = true;
+    // a tempo in the name (a number 60..300) leads the guess
+    float hint = 0;
+    for (auto& t : StringArray::fromTokens(f.getFileNameWithoutExtension(), " _-.()[]", ""))
+        if (t.containsOnly("0123456789.") && t.getFloatValue() >= 60 && t.getFloatValue() <= 300) hint = t.getFloatValue();
+    lbx::Break::guess(b->len(), b->rate, hint, b->bars, b->bpm);
+    b->normalize();
+    b->analyse();
+    if (list.size() >= slots.size()) return "TOO MANY BREAKS";
+    addBreak(std::move(b));
+    publishBreaks();
+    selectBreak((int)list.size() - 1);
+    return {};
+}
+
+void Processor::setBreakTiming(int bars, float bpm) {
+    int i = breakIndex();
+    if (i < 0) return;
+    auto b = std::make_unique<lbx::Break>(*list[(size_t)i]);
+    bool barsChanged = bars != b->bars;
+    b->bars = jlimit(1, 8, bars);
+    b->bpm = jlimit(40.0f, 400.0f, bpm);
+    if (barsChanged) b->analyse();
+    owned.push_back(std::move(b));
+    list[(size_t)i] = owned.back().get();
+    publishBreaks();
+}
+
+void Processor::toggleRole(int slice, uint8_t role) {
+    int i = breakIndex();
+    if (i < 0 || slice < 0 || slice >= 128) return;
+    list[(size_t)i]->roles[(size_t)slice] ^= role;   // (a byte: the audio thread reads it whole)
+}
+
+String Processor::importSample(int lane, const File& f) {
+    auto s = std::make_unique<lbx::SampleData>();
+    double rate = 44100;
+    String err;
+    if (!readAudio(f, 10.0, s->l, s->r, rate, err)) return err;
+    s->rate = (float)rate;
+    s->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 24).toStdString();
+    s->normalize();
+    ownedSamples.push_back(std::move(s));
+    cur[lane] = ownedSamples.back().get();
+    engine.wantSample[lane].store(cur[lane]);
+    return {};
+}
+
+void Processor::clearSample(int lane) { cur[lane] = nullptr; engine.wantSample[lane].store(nullptr); }
+
+// ---- the state: the parameters; the patterns (binary); the breaks and samples imported (FLAC) ----
+
+static String flacOf(const std::vector<float>& l, const std::vector<float>& r, double rate) {
+    MemoryBlock mb;
+    {
+        std::unique_ptr<OutputStream> os = std::make_unique<MemoryOutputStream>(mb, false);
+        FlacAudioFormat flac;
+        auto w = flac.createWriterFor(os, AudioFormatWriterOptions().withSampleRate(rate).withNumChannels(2).withBitsPerSample(24));
+        if (!w) return {};
+        const float* ch[2] = {l.data(), r.data()};
+        w->writeFromFloatArrays(ch, 2, (int)l.size());
+    }
+    return mb.toBase64Encoding();
+}
+static bool fromFlac(const String& b64, std::vector<float>& l, std::vector<float>& r, double& rate) {
+    MemoryBlock mb;
+    if (!mb.fromBase64Encoding(b64)) return false;
+    FlacAudioFormat flac;
+    std::unique_ptr<AudioFormatReader> rd(flac.createReaderFor(new MemoryInputStream(mb, false), true));
+    if (!rd) return false;
+    int n = (int)rd->lengthInSamples;
+    AudioBuffer<float> b(2, n);
+    rd->read(&b, 0, n, 0, true, true);
+    l.assign(b.getReadPointer(0), b.getReadPointer(0) + n);
+    r.assign(b.getReadPointer(1), b.getReadPointer(1) + n);
+    rate = rd->sampleRate;
+    return n > 0;
+}
+
 void Processor::getStateInformation(MemoryBlock& dest) {
     auto st = params.copyState();
-    ValueTree pats("PATTERNS");
-    for (int i = 0; i < lbx::kPatterns; ++i) {
-        ValueTree pt("P");
-        for (int l = 0; l < lbx::L_N; ++l) {
-            String s;
-            for (int k = 0; k < lbx::kSteps; ++k) s << String::toHexString((int)engine.patterns[i].get(l, k)).paddedLeft('0', 2);
-            pt.setProperty("l" + String(l), s, nullptr);
-        }
-        pats.appendChild(pt, nullptr);
+    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES"}) st.removeChild(st.getChildWithName(name), nullptr);
+    // the patterns: version 1, then each one's name, pick, lengths, steps
+    MemoryOutputStream pm;
+    pm.writeByte(1);
+    for (auto& p : model) {
+        pm.write(p.name, sizeof p.name);
+        pm.writeByte((char)p.pick);
+        pm.write(p.len, sizeof p.len);
+        for (auto& lane : p.s)
+            for (auto& x : lane) { pm.writeByte((char)x.v); pm.writeByte((char)x.vel); pm.writeByte((char)x.chance); pm.writeByte((char)x.pitch); pm.writeByte((char)x.rat); pm.writeByte((char)x.flags); }
     }
-    st.removeChild(st.getChildWithName("PATTERNS"), nullptr);
+    ValueTree pats("PATTERNS");
+    pats.setProperty("data", pm.getMemoryBlock().toBase64Encoding(), nullptr);
+    pats.setProperty("now", engine.patternNow.load(), nullptr);
     st.appendChild(pats, nullptr);
-    st.setProperty("pattern", engine.patternNow.load(), nullptr);
+    ValueTree brks("BREAKS");
+    for (auto* b : list) {
+        if (!b->user) continue;
+        ValueTree t("B");
+        t.setProperty("name", String(b->name), nullptr);
+        t.setProperty("bpm", b->bpm, nullptr);
+        t.setProperty("bars", b->bars, nullptr);
+        t.setProperty("roles", String::toHexString(b->roles.data(), (int)b->roles.size(), 0), nullptr);
+        t.setProperty("audio", flacOf(b->l, b->r, b->rate), nullptr);
+        brks.appendChild(t, nullptr);
+    }
+    // which break is picked: by its name too (the user's come after the built-in ones, in the same order)
+    if (auto* sel = breakAt(breakIndex())) brks.setProperty("selected", String(sel->name), nullptr);
+    st.appendChild(brks, nullptr);
+    ValueTree smps("SAMPLES");
+    for (int lane = 0; lane < 4; ++lane) {
+        if (!cur[lane]) continue;
+        ValueTree t("S");
+        t.setProperty("lane", lane, nullptr);
+        t.setProperty("name", String(cur[lane]->name), nullptr);
+        t.setProperty("audio", flacOf(cur[lane]->l, cur[lane]->r, cur[lane]->rate), nullptr);
+        smps.appendChild(t, nullptr);
+    }
+    st.appendChild(smps, nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary(*xml, dest);
 }
 
@@ -202,16 +378,56 @@ void Processor::setStateInformation(const void* data, int size) {
     auto st = ValueTree::fromXml(*xml);
     if (!st.hasType(params.state.getType())) return;
     auto pats = st.getChildWithName("PATTERNS");
-    for (int i = 0; i < lbx::kPatterns && i < pats.getNumChildren(); ++i) {
-        auto pt = pats.getChild(i);
-        for (int l = 0; l < lbx::L_N; ++l) {
-            String s = pt.getProperty("l" + String(l)).toString();
-            for (int k = 0; k < lbx::kSteps && 2 * k + 1 < s.length(); ++k)
-                engine.patterns[i].set(l, k, (uint8_t)s.substring(2 * k, 2 * k + 2).getHexValue32());
-        }
+    MemoryBlock pmb;
+    if (pmb.fromBase64Encoding(pats.getProperty("data").toString()) && pmb.getSize() > 1) {
+        MemoryInputStream in(pmb, false);
+        if (in.readByte() == 1)
+            for (auto& p : model) {
+                p.clear();
+                in.read(p.name, sizeof p.name);
+                p.name[sizeof p.name - 1] = 0;
+                p.pick = (uint8_t)in.readByte() % lbx::PK_N;
+                in.read(p.len, sizeof p.len);
+                for (auto& ln : p.len) ln = (uint8_t)jlimit(1, lbx::kMaxSteps, (int)ln);
+                for (auto& lane : p.s)
+                    for (auto& x : lane) {
+                        x.v = (uint8_t)in.readByte(); x.vel = (uint8_t)in.readByte(); x.chance = (uint8_t)in.readByte();
+                        x.pitch = (int8_t)in.readByte(); x.rat = (uint8_t)jlimit(1, 8, (int)(uint8_t)in.readByte()); x.flags = (uint8_t)in.readByte();
+                    }
+            }
     }
-    engine.nextPattern.store(jlimit(0, lbx::kPatterns - 1, (int)st.getProperty("pattern", 0)));
-    st.removeChild(pats, nullptr);
+    for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
+    engine.nextPattern.store(jlimit(0, lbx::kPatterns - 1, (int)pats.getProperty("now", 0)));
+    // the breaks: the built-in ones, then the project's
+    list.erase(std::remove_if(list.begin(), list.end(), [](lbx::Break* b) { return b->user; }), list.end());
+    auto brks = st.getChildWithName("BREAKS");
+    for (auto t : brks) {
+        auto b = std::make_unique<lbx::Break>();
+        double rate = 44100;
+        if (!fromFlac(t.getProperty("audio").toString(), b->l, b->r, rate)) continue;
+        b->rate = (float)rate; b->user = true;
+        b->name = t.getProperty("name").toString().toStdString();
+        b->bpm = (float)t.getProperty("bpm", 170.0); b->bars = (int)t.getProperty("bars", 2);
+        MemoryBlock rb;
+        rb.loadFromHexString(t.getProperty("roles").toString());
+        if (rb.getSize() == b->roles.size()) std::memcpy(b->roles.data(), rb.getData(), rb.getSize());
+        else b->analyse();
+        if (list.size() < slots.size()) addBreak(std::move(b));
+    }
+    publishBreaks();
+    for (int lane = 0; lane < 4; ++lane) clearSample(lane);
+    for (auto t : st.getChildWithName("SAMPLES")) {
+        auto s = std::make_unique<lbx::SampleData>();
+        double rate = 44100;
+        int lane = (int)t.getProperty("lane", -1);
+        if (lane < 0 || lane > 3 || !fromFlac(t.getProperty("audio").toString(), s->l, s->r, rate)) continue;
+        s->rate = (float)rate;
+        s->name = t.getProperty("name").toString().toStdString();
+        ownedSamples.push_back(std::move(s));
+        cur[lane] = ownedSamples.back().get();
+        engine.wantSample[lane].store(cur[lane]);
+    }
+    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES"}) st.removeChild(st.getChildWithName(name), nullptr);
     params.replaceState(st);
 }
 

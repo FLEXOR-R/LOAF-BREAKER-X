@@ -1,13 +1,15 @@
-// LOAF BREAKER X: the plugin around the engine. Its settings are the host's parameters (automation, presets); the
-// patterns are kept in its state. MIDI in: 36 kick, 38 snare, 42 hat, 46 open hat, 39 clap; 48 up to 79 the slices,
-// held as long as the note.
+// LOAF BREAKER X: the plugin around the engine. Its settings are the host's parameters (automation); the patterns,
+// the breaks and samples imported are kept in the project (the state: the audio as FLAC inside it).
+// MIDI in: 0-15 the patterns (in at the pattern's end), 36 kick, 38 snare, 42 hat, 46 open hat, 39 clap, 48 up the
+// slices, held as long as the note.
 #pragma once
 #include "engine/Presets.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
-class Processor : public juce::AudioProcessor {
+class Processor : public juce::AudioProcessor, private juce::Timer {
 public:
     Processor();
+    ~Processor() override;
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
@@ -31,18 +33,42 @@ public:
 
     juce::AudioProcessorValueTreeState params;
     lbx::Engine engine;
-    std::vector<lbx::Break> breaks;
     std::atomic<bool> hostPlaying{false};
-    void applyKickPreset(int i);   // the message thread
+
+    // the message thread's side
+    lbx::Pattern model[lbx::kPatterns];   // what the window edits; commit() hands one to the audio thread
+    void commit(int i);
+    void applyKickPreset(int i);
+    int breakCount() const { return (int)list.size(); }
+    const lbx::Break* breakAt(int i) const { return i >= 0 && i < (int)list.size() ? list[(size_t)i] : nullptr; }
+    int breakIndex() const;
+    void selectBreak(int i);
+    juce::String importBreak(const juce::File&);            // "" or what went wrong
+    juce::String importSample(int lane, const juce::File&);  // lane 0 kick, 1 snare, 2 hat, 3 clap
+    void clearSample(int lane);
+    const lbx::SampleData* sampleAt(int lane) const { return cur[lane]; }
+    void setBreakTiming(int bars, float bpm);                // the break shown: a new copy, its slices again
+    void toggleRole(int slice, uint8_t role);                // the break shown
+    static bool canImport(const juce::String& path);
 
 private:
+    void timerCallback() override;
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
+    bool readAudio(const juce::File&, double maxSecs, std::vector<float>& l, std::vector<float>& r, double& rate, juce::String& err);
+    lbx::Break* addBreak(std::unique_ptr<lbx::Break>);
+    void publishBreaks();
+    juce::AudioFormatManager formats;
+    std::vector<std::unique_ptr<lbx::Break>> owned;            // every break of the session (never freed while it runs)
+    std::vector<lbx::Break*> list;                             // the ones offered, in order: built-in first
+    std::array<std::atomic<const lbx::Break*>, 128> slots{};   // the audio thread's view of the list
+    std::vector<std::unique_ptr<lbx::SampleData>> ownedSamples;
+    const lbx::SampleData* cur[4] = {};
+    uint32_t pending = 0;                                      // patterns the queue refused, sent again
     // every parameter's value, looked up once (the audio thread never builds a string)
     struct Raw {
         std::atomic<float> *k_tune, *k_drop, *k_dropms, *k_decay, *k_click, *k_punch, *k_drive, *k_disto, *k_type, *k_tone,
-            *k_xsub, *k_eql, *k_eqm, *k_eqmhz, *k_eqh, *k_level, *d[3][4], *b_index, *b_level, *b_pitch, *b_filter, *duck,
-            *swing, *m_kick, *m_drums, *master, *tempo;
+            *k_xsub, *k_eql, *k_eqm, *k_eqmhz, *k_eqh, *k_level, *k_body, *k_smp, *k_smptune, *d[3][4], *b_index, *b_level,
+            *b_pitch, *b_filter, *duck, *swing, *m_kick, *m_drums, *master, *tempo;
     } raw{};
-    int brkShown = -1;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };

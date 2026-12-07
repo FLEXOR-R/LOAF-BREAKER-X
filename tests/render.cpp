@@ -4,6 +4,7 @@
 // Build: c++ -O2 -std=c++17 -I../Source tests/render.cpp -o render && ./render ../Resources/breaks out/
 #include "engine/Presets.h"
 #include "engine/Wav.h"
+#include <memory>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -57,43 +58,75 @@ static float inharmonicDb(const std::vector<float>& x, int fs, float f0) {
     return (float)(10 * std::log10(off / std::max(tot, 1e-30) + 1e-30));
 }
 
+static std::vector<float> run(Engine& e, Transport tr, int fs, int total, int blk = 256) {
+    std::vector<float> L;
+    for (int done = 0; done < total; done += blk) {
+        std::vector<float> l((size_t)blk), r((size_t)blk);
+        e.process(l.data(), r.data(), blk, tr);
+        L.insert(L.end(), l.begin(), l.end());
+        if (tr.hostPlaying) tr.ppq += blk * tr.bpm / 60.0 / fs;
+    }
+    return L;
+}
+// onsets: samples where the level jumps from quiet
+static int onsets(const std::vector<float>& x, size_t a, size_t b, float thr) {
+    int n = 0;
+    float env = 0;
+    bool armed = true;   // armed again once the level has fallen
+    for (size_t i = a; i < b && i < x.size(); ++i) {
+        float v = std::fabs(x[i]);
+        env = std::max(v, env * 0.99f);
+        if (armed && v > thr) { ++n; armed = false; }
+        if (env < thr * 0.3f) armed = true;
+    }
+    return n;
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : "Resources/breaks", out = argc > 2 ? argv[2] : "";
-    Break br[6];
+    static Break br[6];
     int nb = 0;
-    for (int i = 0; i < 6; ++i) if (loadBreak(dir, i, br[i])) ++nb;
+    for (int i = 0; i < 6; ++i) if (loadBreak(dir, i, br[i])) { br[i].analyse(); ++nb; }
     CHECK(nb == 6, "breaks read: %d of 6", nb);
+    // the Slice Map of each: K S H a slice
+    for (int i = 0; i < nb; ++i) {
+        std::string m;
+        int nk = 0, ns = 0, nh = 0;
+        for (int k = 0; k < br[i].slices(); ++k) {
+            uint8_t r = br[i].roles[(size_t)k];
+            m += r & R_S ? 'S' : r & R_K ? 'K' : r & R_H ? 'h' : '.';
+            nk += (r & R_K) != 0; ns += (r & R_S) != 0; nh += (r & R_H) != 0;
+        }
+        std::printf("slice map b%d  %s\n", i, m.c_str());
+        CHECK(nk && ns && nh, "b%d: a role missing", i);
+    }
     const int fs = 48000;
-    Engine e;
-    e.prepare(fs, 1024);
-    defaultPatterns(e.patterns);
+    auto e = std::make_unique<Engine>();
+    e->prepare(fs, 1024);
+    static Pattern P[kPatterns];
+    defaultPatterns(P);
+    for (int i = 0; i < kPatterns; ++i) CHECK(e->queue.push(i, P[i]), "the queue refused pattern %d", i);
     int nk;
     const KickPreset* K = kickPresets(nk);
 
-    for (int pat = 0; pat < kPatterns; ++pat) {
+    for (int pat = 0; pat < 12; ++pat) {
         Break& b = br[pat % nb];
-        e.setBreak(&b);
-        e.setKick(K[pat % nk].p);
+        e->wantBreak.store(&b);
+        e->setKick(K[pat % nk].p);
         MixParams m; m.tempo = 172; m.swing = pat == 3 ? 0.4f : 0.0f; m.brkFilter = pat == 5 ? -0.4f : 0.0f;
-        e.setMix(m);
-        e.nextPattern.store(pat);
+        e->setMix(m);
+        e->nextPattern.store(pat);
         std::vector<float> L, R;
         Transport tr; tr.hostPlaying = true; tr.bpm = 172; tr.ppq = 0;
         int total = fs * 12, done = 0, blk = 0, jumps = 0;
-        std::vector<int> stepAt;
-        int lastStep = -1;
         while (done < total) {
-            int n = 64 + (blk * 97) % 900;   // blocks of uneven sizes, as hosts give
-            n = std::min(n, total - done);
+            int n = std::min(64 + (blk * 97) % 900, total - done);   // blocks of uneven sizes, as hosts give
             if (done > fs * 4 && jumps == 0) { tr.ppq = 1.0; ++jumps; }        // the host loops back
-            if (done > fs * 7 && done < fs * 7.3) tr.hostPlaying = false;      // a stop
-            else tr.hostPlaying = true;
+            tr.hostPlaying = !(done > fs * 7 && done < fs * 7.3);              // a stop
             if (done > fs * 9) tr.bpm = 200;                                   // a tempo change
             std::vector<float> l((size_t)n), r((size_t)n);
-            e.process(l.data(), r.data(), n, tr);
+            e->process(l.data(), r.data(), n, tr);
             L.insert(L.end(), l.begin(), l.end()); R.insert(R.end(), r.begin(), r.end());
-            int s = e.stepNow.load();
-            if (s != lastStep && s >= 0) { stepAt.push_back(done); lastStep = s; }
             if (tr.hostPlaying) tr.ppq += n * tr.bpm / 60.0 / fs;
             done += n; ++blk;
         }
@@ -105,40 +138,83 @@ int main(int argc, char** argv) {
             if (i) jump = std::max(jump, std::fabs(L[i] - L[i - 1]));
         }
         CHECK(!nan, "pattern %d: NaN", pat);
-        CHECK(pk <= 1.0f, "pattern %d: peak %.3f", pat, pk);
-        std::printf("pattern %d %-9s over %-11s kick %-9s: peak %.2f, largest step %.3f\n", pat + 1, patternNames()[pat],
-                    b.name.empty() ? ("b" + std::to_string(pat % nb)).c_str() : b.name.c_str(), K[pat % nk].name, pk, jump);
+        CHECK(pk <= 1.0f && pk > 0.05f, "pattern %d: peak %.3f", pat, pk);
+        std::printf("pattern %2d %-10s over b%d kick %-9s: peak %.2f, largest step %.3f\n", pat + 1, P[pat].name,
+                    pat % nb, K[pat % nk].name, pk, jump);
         if (!out.empty()) writeWav(out + "/pattern" + std::to_string(pat + 1) + ".wav", L, R, fs);
     }
 
-    // the grid: a kick on every step, the host at 170 from ppq 0; each kick must start within a sample of its step
+    KickParams dry; dry.click = 0; dry.drive = 0; dry.disto = 0; dry.punch = 0; dry.decayMs = 30; dry.tune = 60; dry.drop = 0;
+    MixParams quiet; quiet.duck = 0;
+    Transport host; host.hostPlaying = true; host.bpm = 170; host.ppq = 0;
+    double per = fs * 60.0 / 170.0 / 4.0;   // samples a 16th
+
+    // the grid: a kick on every step, the host at 170 from ppq 0; each kick within a sample of its step
     {
-        Engine g; g.prepare(fs, 512);
-        Pattern& p = g.patterns[0];
-        p.clear();
-        for (int i = 0; i < kSteps; ++i) { p.set(L_KICK, i, 1); p.set(L_BREAK, i, BK_REST); }
-        KickParams kp; kp.click = 0; kp.drive = 0; kp.disto = 0; kp.punch = 0; kp.decayMs = 30; kp.tune = 60; kp.drop = 0;
-        g.setKick(kp);
-        MixParams m; m.duck = 0; g.setMix(m);
-        Transport tr; tr.hostPlaying = true; tr.bpm = 170; tr.ppq = 0;
-        std::vector<float> L;
-        for (int done = 0; done < fs * 2; done += 300) {
-            std::vector<float> l(300), r(300);
-            g.process(l.data(), r.data(), 300, tr);
-            L.insert(L.end(), l.begin(), l.end());
-            tr.ppq += 300 * 170.0 / 60.0 / fs;
-        }
-        double per = fs * 60.0 / 170.0 / 4.0;   // samples a 16th
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 512);
+        Pattern p; lane(p, L_BREAK, "________________________________"); lane(p, L_KICK, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+        g->queue.push(0, p); g->setKick(dry); g->setMix(quiet);
+        std::vector<float> L = run(*g, host, fs, fs * 2, 300);
         int bad = 0;
         for (int k = 1; k < 20; ++k) {
             int at = (int)std::ceil(k * per);
-            // silence just before the step, sound right after (the FIR's delay: 63 samples at 4x, ~16 at 1x)
             float before = 0, after = 0;
             for (int i = at - 10; i < at - 2; ++i) before = std::max(before, std::fabs(L[(size_t)i]));
             for (int i = at; i < at + 60; ++i) after = std::max(after, std::fabs(L[(size_t)i]));
             if (!(after > 0.05f && before < after * 0.2f)) ++bad;
         }
         CHECK(bad == 0, "steps off the host's grid: %d of 19", bad);
+    }
+    // a ratchet: x4 on the first step, four kicks in that 16th
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern p; lane(p, L_BREAK, "________________"); lane(p, L_KICK, "4...............");
+        KickParams k = dry; k.decayMs = 8; k.tune = 400;
+        g->queue.push(0, p); g->setKick(k); g->setMix(quiet);
+        std::vector<float> L = run(*g, host, fs, (int)per * 3);
+        int n = onsets(L, 0, (size_t)per, 0.05f);
+        CHECK(n == 4, "a x4 ratchet gave %d hits", n);
+    }
+    // the polymeter: a kick lane of 3 steps in a pattern of 16: kicks on 0 3 6 9 12 15, then 16 (the pattern again)
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
+        lane(p, L_BREAK, "________________"); lane(p, L_KICK, "x..");
+        KickParams k = dry; k.decayMs = 8; k.tune = 400;
+        g->queue.push(0, p); g->setKick(k); g->setMix(quiet);
+        std::vector<float> L = run(*g, host, fs, (int)(per * 18));
+        int n = onsets(L, 0, (size_t)(per * 17.5), 0.05f);
+        CHECK(n == 7, "a 3-step lane in 16 steps gave %d kicks (7 wanted)", n);
+    }
+    // B.SNARE: a snare of the break; the break's snare slices only
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern p; lane(p, L_BREAK, "________________"); lane(p, L_BS, "....x...........");
+        g->queue.push(0, p); g->wantBreak.store(&br[0]); g->setMix(quiet);
+        std::vector<float> L = run(*g, host, fs, (int)(per * 6));
+        float before = 0, after = 0;
+        for (size_t i = 0; i < (size_t)(per * 4) - 200; ++i) before = std::max(before, std::fabs(L[i]));
+        for (size_t i = (size_t)(per * 4); i < (size_t)(per * 5); ++i) after = std::max(after, std::fabs(L[i]));
+        CHECK(before < 0.01f && after > 0.05f, "B.SNARE: before %.3f, its step %.3f", before, after);
+    }
+    // samples: a snare imported (a 1 kHz burst) plays instead of the synthesis; a kick sample alone (BODY 0)
+    {
+        SampleData sd; sd.rate = 44100; sd.l.resize(4410); sd.r.resize(4410);
+        for (int i = 0; i < 4410; ++i) sd.l[(size_t)i] = sd.r[(size_t)i] = 0.8f * std::sin(2 * kPi * 1000.0f * i / 44100.0f) * (1.0f - i / 4410.0f);
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern p; lane(p, L_BREAK, "________________"); lane(p, L_SNARE, "x...............");
+        g->queue.push(0, p); g->wantSample[1].store(&sd); g->setMix(quiet);
+        std::vector<float> L = run(*g, host, fs, (int)(per * 2));
+        std::vector<float> w(L.begin() + 200, L.begin() + 200 + 2048);
+        float db = inharmonicDb(w, fs, 1000.0f);
+        CHECK(db < -30.0f, "the snare sample isn't what plays (%.1f dB besides 1 kHz)", db);
+        KickParams k = dry; k.body = 0; k.smpLevel = 1;
+        auto h = std::make_unique<Engine>(); h->prepare(fs, 256);
+        Pattern q; lane(q, L_BREAK, "________________"); lane(q, L_KICK, "x...............");
+        h->queue.push(0, q); h->wantSample[0].store(&sd); h->setKick(k); h->setMix(quiet);
+        std::vector<float> M = run(*h, host, fs, (int)(per * 2));
+        float pk = 0; for (float v : M) pk = std::max(pk, std::fabs(v));
+        CHECK(pk > 0.05f, "the kick sample is silent");
     }
 
     // aliasing: a kick pushed hard at a high pitch, so its harmonics reach the top and past it; every shape

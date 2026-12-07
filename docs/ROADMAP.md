@@ -1,0 +1,28 @@
+# LOAF BREAKER X: the road
+
+FLEXOR (7 Dec 2026): the plugin at the centre of his tracks in Ableton and FL Studio; everything LOAF BREAKER does
+that makes its identity, more complete, and things of its own the firmware and the FM-1's VST don't have. Another name
+one day (the repository is LOAF LORD'S DEN).
+
+## Done
+
+- **The playable core**: the kick at 4x with its distortions anti-aliased (ADAA, in double: -90 dB), the break in
+  even slices, SNARE HAT CLAP, the live pads (rolls, kills, DJ filter, DUCK), host sync to the sample.
+- **One sequencer for the break and the drums**: BREAK (slices, HOLD, REST), B.KICK B.SNARE B.HAT (the Slice Map's
+  roles, PICK FOLLOW FIRST CYCLE RANDOM: the FM-1's BRK SEQ), B.FX (REV TAPE OCT+ OCT- CUT RISE DIVE), KICK SNARE HAT
+  CLAP; every lane its own length 1-64; every step velocity, chance, pitch, ratchet x2-x8, reversed / open; 16
+  patterns, MIDI notes 0-15 pick one.
+- **Imports**: breaks (WAV AIFF FLAC OGG MP3, 1-8 bars, the tempo from the name or the length, the roles worked out,
+  changed by hand), samples on KICK (a layer into the PRE EQ and the distortion) SNARE HAT CLAP; all kept inside the
+  DAW's project.
+
+## Next (FLEXOR to order)
+
+1. **The live of LOAF BREAKER**: the black keys' functions (REVERSE, FREEZE, GATE, FILTER, RANDOM, HALF SPEED, VINYL
+   BREAK, DUB, KIL with LINK, KBR, X2 X4 TRI, rolls with START), the ARP's effects, CHAOS and CHAOS+, SHRED's moves,
+   SPLIT, BREAK MIX, CROSS, the DUCK's SPARE.
+2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), TAIL modes, D+ and SCREAM, WRECK, HARMONICS,
+   MB DRIVE, DRIVE ENV, the KICK EQ, 20 memories, the kick's FX; the drums' labs (SNARE LAB, HAT, CLAP).
+3. **For the DAW**: outputs per sound (kick, break, drums) for the mixer, BUILD and DROP, an FX chain, the patterns
+   as MIDI to drag into a track, the song played from the DAW's clips.
+4. **The look and the name**.

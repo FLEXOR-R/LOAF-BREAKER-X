@@ -1,7 +1,14 @@
-// LOAF BREAKER X: the engine. A 32-step pattern (two bars, as long as a break) of five lanes, BREAK KICK SNARE HAT CLAP;
-// the clock follows the host's position to the sample (ppq), or runs on its own tempo. Live: a slice played by hand,
-// the rolls (1/8 1/16 1/32), KILL KICK, KILL BREAK, the break's DJ filter, the DUCK (the break dips under each kick).
-// Everything a UI touches is an atomic or a plain byte the audio thread only reads.
+// LOAF BREAKER X: the engine. One pattern holds the break and the drums together, nine lanes of up to 64 steps, each
+// lane its own length (polymeter):
+//   BREAK    the slice a step plays: the loop's own (LOOP), another one, HOLD (what plays rings on), REST
+//   B.KICK   a kick of the break, B.SNARE a snare of it, B.HAT a hat of it (the Slice Map's roles, PICK which one);
+//            on a step they win over BREAK, the snare first, then the kick, then the hat (as the FM-1's BRK SEQ)
+//   B.FX     what the break's step does: REV TAPE OCT+ OCT- CUT RISE DIVE
+//   KICK SNARE HAT CLAP   the synthesized (or imported) drums
+// Every step: its velocity, its chance, its pitch, a ratchet (x2 .. x8 within the 16th), reversed (the HAT: open).
+// The clock follows the host's position to the sample (ppq), or runs on its own tempo. Live: a slice played by hand,
+// the rolls, KILL KICK, KILL BREAK, the break's DJ filter, the DUCK. The patterns come from the UI through a queue
+// (whole patterns, copied between blocks): the audio thread never waits for anything.
 #pragma once
 #include "Breaks.h"
 #include "Drums.h"
@@ -11,24 +18,70 @@
 
 namespace lbx {
 
-constexpr int kSteps = 32;
-constexpr int kPatterns = 8;
-constexpr int L_BREAK = 0, L_KICK = 1, L_SNARE = 2, L_HAT = 3, L_CLAP = 4, L_N = 5;
+constexpr int kMaxSteps = 64;
+constexpr int kPatterns = 16;
+constexpr int L_BREAK = 0, L_BK = 1, L_BS = 2, L_BH = 3, L_BFX = 4, L_KICK = 5, L_SNARE = 6, L_HAT = 7, L_CLAP = 8, L_N = 9;
+inline bool breakLane(int l) { return l <= L_BFX; }
 
-// the BREAK lane: what a step plays
+// the BREAK lane
 constexpr uint8_t BK_LOOP = 0;     // the loop's own slice at that step (the break as recorded)
-constexpr uint8_t BK_SLICE0 = 1;   // 1..32: slice n - 1
-constexpr uint8_t BK_HOLD = 40;    // nothing new: what plays rings on
-constexpr uint8_t BK_REST = 41;    // silence
-// the drum lanes: 0 off, 1 on, 2 accent; the HAT 1 closed, 2 open, 3 closed accented
+constexpr uint8_t BK_SLICE0 = 1;   // 1..128: slice n - 1
+constexpr uint8_t BK_HOLD = 250;   // nothing new: what plays rings on
+constexpr uint8_t BK_REST = 251;   // silence
+// a step's flags
+constexpr uint8_t SF_REV = 1;      // the slice reversed
+constexpr uint8_t SF_OPEN = 2;     // the hat open
+// which slice of a role a B. lane plays
+enum Pick : uint8_t { PK_FOLLOW, PK_FIRST, PK_CYCLE, PK_RANDOM, PK_N };
+inline const char* pickName(int i) { static const char* N[PK_N] = {"FOLLOW", "FIRST", "CYCLE", "RANDOM"}; return N[i % PK_N]; }
+constexpr uint8_t kRatchets[] = {1, 2, 3, 4, 6, 8};
+
+struct Step {
+    uint8_t v = 0;         // on (1) / off (0); BREAK: BK_*; B.FX: BreakFx
+    uint8_t vel = 100;     // 1..127
+    uint8_t chance = 100;  // %
+    int8_t pitch = 0;      // semitones
+    uint8_t rat = 1;       // hits within the 16th
+    uint8_t flags = 0;     // SF_*
+};
 
 struct Pattern {
-    std::array<std::array<std::atomic<uint8_t>, kSteps>, L_N> s;
+    char name[16] = {};
+    uint8_t len[L_N];
+    uint8_t pick = PK_FOLLOW;
+    Step s[L_N][kMaxSteps];
     Pattern() { clear(); }
-    void clear() { for (auto& l : s) for (auto& c : l) c.store(0, std::memory_order_relaxed); }
-    uint8_t get(int lane, int step) const { return s[(size_t)lane][(size_t)step].load(std::memory_order_relaxed); }
-    void set(int lane, int step, uint8_t v) { s[(size_t)lane][(size_t)step].store(v, std::memory_order_relaxed); }
-    void copyFrom(const Pattern& o) { for (int l = 0; l < L_N; ++l) for (int k = 0; k < kSteps; ++k) set(l, k, o.get(l, k)); }
+    void clear() {
+        for (int l = 0; l < L_N; ++l) { len[l] = 32; for (Step& x : s[l]) x = Step(); }
+        pick = PK_FOLLOW;
+    }
+    int master() const { int m = 1; for (int l = 0; l < L_N; ++l) m = std::max(m, (int)len[l]); return m; }
+    const Step& at(int l, long ps) const { return s[l][(size_t)(ps % len[l])]; }
+};
+
+// whole patterns from the UI to the audio thread: one writer, one reader, no lock
+class PatternQueue {
+public:
+    bool push(int idx, const Pattern& p) {
+        int h = head.load(std::memory_order_relaxed), n = (h + 1) % N;
+        if (n == tail.load(std::memory_order_acquire)) return false;
+        q[h].idx = idx; q[h].p = p;
+        head.store(n, std::memory_order_release);
+        return true;
+    }
+    template <class F> void drain(F&& f) {
+        int t = tail.load(std::memory_order_relaxed);
+        while (t != head.load(std::memory_order_acquire)) {
+            f(q[t].idx, q[t].p);
+            t = (t + 1) % N;
+            tail.store(t, std::memory_order_release);
+        }
+    }
+private:
+    static constexpr int N = 40;
+    struct E { int idx = 0; Pattern p; };
+    E q[N];
+    std::atomic<int> head{0}, tail{0};
 };
 
 struct Transport {
@@ -48,62 +101,66 @@ struct MixParams {
 
 class Engine {
 public:
-    // set by the UI thread
+    // set by the UI thread (or the MIDI in the audio thread)
     std::atomic<int> heldSlice{-1};     // a slice played by hand, -1 none
     std::atomic<int> roll{0};           // 0 off, 1 1/8, 2 1/16, 3 1/32
     std::atomic<bool> killKick{false}, killBreak{false};
     std::atomic<bool> internalPlay{false};
-    std::atomic<int> nextPattern{-1};   // asked: in at the pattern's start (or at once when stopped)
+    std::atomic<int> nextPattern{-1};   // asked: in at the pattern's end (or at once when stopped)
     std::atomic<int> audition{-1};      // a drum heard once: 0 kick, 1 snare, 2 hat, 3 clap
+    std::atomic<const Break*> wantBreak{nullptr};
+    std::atomic<const SampleData*> wantSample[4] = {};   // kick snare hat clap; nullptr the synthesis
+    PatternQueue queue;
     // read by the UI thread
-    std::atomic<int> stepNow{-1}, patternNow{0};
+    std::atomic<int> patStep{-1}, patternNow{0};
     std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170};
-
-    Pattern patterns[kPatterns];
 
     void prepare(float sampleRate, int maxBlock) {
         fs = sampleRate;
         kick.prepare(fs);
         for (int d = 0; d < 3; ++d) { drum[d].setKind((DrumKind)d); drum[d].prepare(fs); }
         brk.prepare(fs);
-        bufK.assign((size_t)maxBlock, 0); bufD.assign((size_t)maxBlock, 0);
-        bufL.assign((size_t)maxBlock, 0); bufR.assign((size_t)maxBlock, 0);
+        auto sz = (size_t)std::max(maxBlock, 16);
+        bufK.assign(sz, 0); bufDL.assign(sz, 0); bufDR.assign(sz, 0); bufL.assign(sz, 0); bufR.assign(sz, 0);
         flt.reset(); fltR.reset();
         duckRel = 1.0f - std::exp(-1.0f / (0.07f * fs));
         fltK = 1.0f - std::exp(-1.0f / (0.015f * fs));
         running = false;
+        nEv = 0;
     }
-    void setBreak(const Break* b) { brk.setBreak(b); }
     void setKick(const KickParams& p) { kick.setParams(p); }
     void setDrum(int d, const DrumParams& p) { drum[d].setParams(p); }
     void setMix(const MixParams& m) { mix = m; }
+    const Pattern& pattern(int i) const { return pats[i]; }   // (the audio thread's copy: tests)
     // a hit now, from the audio thread (MIDI): 0 kick, 1 snare, 2 hat, 3 clap
-    void hit(int d, float vel, bool open = false) {
-        if (d == 0) { if (!killKick.load()) { kick.trigger(vel); duckG = 1.0f - 0.9f * mix.duck; } }
-        else if (d >= 1 && d <= 3) drum[d - 1].trigger(vel, open);
-    }
+    void hit(int d, float vel, bool open = false) { drumHit(d, vel, open, 0.0f); }
 
-    // renders n samples into l, r (overwritten)
+    // renders n samples into l, r (overwritten); n at most prepare's maxBlock
     void process(float* l, float* r, int n, const Transport& tr) {
-        if (n > (int)bufK.size()) { bufK.resize((size_t)n); bufD.resize((size_t)n); bufL.resize((size_t)n); bufR.resize((size_t)n); }
-        std::fill(bufK.begin(), bufK.begin() + n, 0.0f); std::fill(bufD.begin(), bufD.begin() + n, 0.0f);
+        if (n > (int)bufK.size()) n = (int)bufK.size();
+        queue.drain([this](int i, const Pattern& p) { if (i >= 0 && i < kPatterns) pats[i] = p; });
+        if (const Break* b = wantBreak.load(); b != brk.get()) brk.setBreak(b);
+        if (kick.sample() != wantSample[0].load()) kick.setSample(wantSample[0].load());
+        for (int d = 0; d < 3; ++d) if (drum[d].sample() != wantSample[d + 1].load()) drum[d].setSample(wantSample[d + 1].load());
+        std::fill(bufK.begin(), bufK.begin() + n, 0.0f);
+        std::fill(bufDL.begin(), bufDL.begin() + n, 0.0f); std::fill(bufDR.begin(), bufDR.begin() + n, 0.0f);
         std::fill(bufL.begin(), bufL.begin() + n, 0.0f); std::fill(bufR.begin(), bufR.begin() + n, 0.0f);
 
         double bpm = tr.hostPlaying && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
         brk.setSpeed((float)bpm, mix.brkPitch);
-        double per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
+        per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         bool play = tr.hostPlaying || internalPlay.load();
 
         int a = audition.exchange(-1);
-        if (a == 0) kick.trigger(0.9f); else if (a > 0) drum[a - 1].trigger(0.9f, false);
+        if (a >= 0) drumHit(a, 0.9f, false, 0.0f);
         // a slice played by hand comes in at once; let go, the pattern takes over at its next step (stopped: silence)
         int held = heldSlice.load();
         if (held >= 0 && held != handSlice) { brk.play(held); handSlice = held; }
         if (held < 0 && handSlice >= 0) { handSlice = -1; if (!running) brk.stop(); }
 
         if (!play) {
-            if (running) { brk.stop(); running = false; stepNow.store(-1); }
+            if (running) { brk.stop(); running = false; patStep.store(-1); nEv = 0; }
             int np = nextPattern.exchange(-1);
             if (np >= 0) patternNow.store(np);
             pos = 0;
@@ -114,12 +171,15 @@ public:
             pos = p0;
             int i = 0;
             for (;;) {
-                double tStep = stepTime(nextStep), tRoll = rollAt >= 0 ? rollAt : 1e18;
-                double dt = (std::min(tStep, tRoll) - pos) / per;   // samples until the next event
+                double tStep = stepTime(nextStep), tRoll = rollAt >= 0 ? rollAt : 1e18, tEv = nEv ? ev[0].t : 1e18;
+                double t = std::min({tStep, tRoll, tEv});
+                double dt = (t - pos) / per;   // samples until the next event
                 if (std::ceil(dt - 1e-9) >= n - i) { render(i, n - i); pos += (n - i) * per; break; }
                 int m = std::max(0, (int)std::ceil(dt - 1e-9));
                 if (m > 0) { render(i, m); i += m; pos += m * per; }
-                if (tRoll <= tStep) rollHit(); else { onStep(nextStep, 0.0); ++nextStep; }
+                if (tEv <= tStep && tEv <= tRoll) fireEvent();
+                else if (tRoll <= tStep) rollHit();
+                else { onStep(nextStep, 0.0); ++nextStep; }
             }
         }
         // the mix
@@ -128,8 +188,9 @@ public:
         for (int i = 0; i < n; ++i) {
             float b = duckG;
             duckG += (1.0f - duckG) * duckRel;
-            float L = bufK[(size_t)i] * kg + bufD[(size_t)i] * dg + bufL[(size_t)i] * bg * b;
-            float R = bufK[(size_t)i] * kg + bufD[(size_t)i] * dg + bufR[(size_t)i] * bg * b;
+            float k = bufK[(size_t)i] * kg;
+            float L = k + bufDL[(size_t)i] * dg + bufL[(size_t)i] * bg * b;
+            float R = k + bufDR[(size_t)i] * dg + bufR[(size_t)i] * bg * b;
             L = softLimit(L * mg); R = softLimit(R * mg);
             l[i] = L; r[i] = R;
             pl = std::max(pl, std::fabs(L)); pr = std::max(pr, std::fabs(R));
@@ -139,13 +200,35 @@ public:
     }
 
 private:
+    struct Ev { double t; int kind; float vel; int slice; PlayOpt o; bool open; float pitch; };   // kind 0..3 drums, 4 break
     double stepTime(long k) const { return (double)k + ((k & 1) ? mix.swing / 3.0 : 0.0); }
+    void addEv(const Ev& e) {
+        if (nEv >= kEv) return;
+        int i = nEv++;
+        while (i > 0 && ev[i - 1].t > e.t) { ev[i] = ev[i - 1]; --i; }
+        ev[i] = e;
+    }
+    void fireEvent() {
+        Ev e = ev[0];
+        for (int i = 1; i < nEv; ++i) ev[i - 1] = ev[i];
+        --nEv;
+        if (e.kind == 4) { if (!killBreak.load() && handSlice < 0 && roll.load() == 0) brk.play(e.slice, 0.0f, e.o); }
+        else drumHit(e.kind, e.vel, e.open, e.pitch);
+    }
+    void drumHit(int d, float vel, bool open, float pitch) {
+        if (d == 0) { if (!killKick.load()) { kick.trigger(vel, pitch); duckG = 1.0f - 0.9f * mix.duck; } }
+        else if (d >= 1 && d <= 3) drum[d - 1].trigger(vel, open, pitch);
+    }
     void start(double p0) {
         running = true;
+        nEv = 0;
         int np = nextPattern.exchange(-1);
         if (np >= 0) patternNow.store(np);
-        // the first step at or after p0; mid-step, the break comes in at its place in that step
+        // the pattern lines up with the host's bars: its start the last multiple of its length
         long k = (long)std::floor(p0);
+        long M = pats[patternNow.load()].master();
+        k0 = k - (((k % M) + M) % M);
+        // the first step at or after p0; mid-step, the break comes in at its place in that step
         if (stepTime(k) < p0 - 1e-9) {
             double frac = (p0 - stepTime(k)) / std::max(1e-9, stepTime(k + 1) - stepTime(k));
             onStep(k, frac);
@@ -153,34 +236,95 @@ private:
         } else nextStep = k;
         rollAt = -1;
     }
+    bool chance(const Step& s) { return s.chance >= 100 || (rng.next() * 0.5f + 0.5f) * 100.0f < (float)s.chance; }
+    int pickSlice(const Pattern& P, uint8_t role, int loopSlice, long ps) {
+        const Break* b = brk.get();
+        if (!b) return -1;
+        int n = b->slices(), cnt = 0, last = -1, first = -1;
+        for (int s = 0; s < n; ++s) if (b->roles[(size_t)s] & role) { if (first < 0) first = s; last = s; ++cnt; }
+        if (cnt == 0) return -1;
+        auto nth = [&](int want) {
+            for (int s = 0; s < n; ++s) if ((b->roles[(size_t)s] & role) && want-- == 0) return s;
+            return first;
+        };
+        switch (P.pick) {
+        case PK_FIRST: return first;
+        case PK_CYCLE: return nth(cyc[role >> 1]++ % cnt);
+        case PK_RANDOM: return nth((int)(((uint32_t)ps * 2654435761u ^ (uint32_t)role * 40503u) >> 8) % cnt);
+        default:   // FOLLOW: the role's last slice at or before where the loop is
+            for (int s = std::min(loopSlice, n - 1); s >= 0; --s) if (b->roles[(size_t)s] & role) return s;
+            return last;
+        }
+    }
     void onStep(long k, double frac) {
         bool atStart = frac <= 0.0;
-        int s = (int)(((k % kSteps) + kSteps) % kSteps);
-        if (s == 0) { int np = nextPattern.exchange(-1); if (np >= 0) patternNow.store(np); }
-        stepNow.store(s);
-        const Pattern& P = patterns[patternNow.load()];
-        if (atStart) {
-            uint8_t kv = P.get(L_KICK, s);
-            if (kv && !killKick.load()) { kick.trigger(kv == 2 ? 1.0f : 0.8f); duckG = 1.0f - 0.9f * mix.duck; }
-            uint8_t sv = P.get(L_SNARE, s); if (sv) drum[0].trigger(sv == 2 ? 1.0f : 0.8f, false);
-            uint8_t hv = P.get(L_HAT, s); if (hv) drum[1].trigger(hv == 3 ? 1.0f : 0.75f, hv == 2);
-            uint8_t cv = P.get(L_CLAP, s); if (cv) drum[2].trigger(cv == 2 ? 1.0f : 0.8f, false);
+        long ps = k - k0;
+        int M = pats[patternNow.load()].master();
+        if (ps >= M || ps < 0) {   // the pattern's end: the one asked comes in, else it goes round
+            int np = nextPattern.exchange(-1);
+            if (np >= 0 && np != patternNow.load()) { patternNow.store(np); for (int& c : cyc) c = 0; }
+            k0 = k;
+            ps = 0;
         }
-        // the break: a slice by hand holds; KILL BREAK silences it; a roll repeats the step's slice
+        patStep.store((int)ps);
+        const Pattern& P = pats[patternNow.load()];
+        double t16 = stepTime(k), len16 = stepTime(k + 1) - t16;
+        float stepLen = (float)(len16 / per);
+        if (atStart) {
+            static const int DL[4] = {L_KICK, L_SNARE, L_HAT, L_CLAP};
+            for (int d = 0; d < 4; ++d) {
+                const Step& s = P.at(DL[d], ps);
+                if (!s.v || !chance(s)) continue;
+                float vel = (float)s.vel / 127.0f;
+                bool open = d == 2 && (s.flags & SF_OPEN);
+                drumHit(d, vel, open, (float)s.pitch);
+                for (int j = 1; j < s.rat; ++j)
+                    addEv({t16 + len16 * j / s.rat, d, vel * (1.0f - 0.08f * (float)j / s.rat), 0, PlayOpt(), open, (float)s.pitch});
+            }
+        }
+        // the break: a slice by hand holds; a live roll repeats the step's slice; KILL BREAK silences it
         if (handSlice >= 0) return;
-        uint8_t bv = P.get(L_BREAK, s);
-        int sl = bv == BK_LOOP ? s : bv >= BK_SLICE0 && bv < BK_SLICE0 + kSteps ? bv - BK_SLICE0 : -1;
+        const Break* b = brk.get();
+        int ns = b ? b->slices() : kMaxSteps;
+        int loopSlice = (int)((ps % P.len[L_BREAK]) % ns);
+        const Step* src = nullptr;
+        int sl = -1;
+        bool hold = false;
+        static const int RL[3] = {L_BS, L_BK, L_BH};
+        static const uint8_t RB[3] = {R_S, R_K, R_H};
+        for (int j = 0; j < 3 && sl < 0; ++j) {
+            const Step& s = P.at(RL[j], ps);
+            if (s.v && chance(s)) { sl = pickSlice(P, RB[j], loopSlice, ps); if (sl >= 0) src = &s; }
+        }
+        if (sl < 0) {
+            const Step& s = P.at(L_BREAK, ps);
+            src = &s;
+            if (s.v == BK_REST) sl = -2;
+            else if (s.v == BK_HOLD || !chance(s)) hold = true;
+            else sl = s.v == BK_LOOP ? loopSlice : (int)(s.v - BK_SLICE0) % ns;
+        }
+        const Step& fxs = P.at(L_BFX, ps);
+        int fx = fxs.v && fxs.v < BFX_N && chance(fxs) ? (int)fxs.v : (int)BFX_NONE;
         if (roll.load() > 0) {
             if (rollAt < 0) {
-                rollSlice = sl >= 0 ? sl : brk.sliceSounding() >= 0 ? brk.sliceSounding() : s;
-                rollAt = stepTime(k);
+                rollSlice = sl >= 0 ? sl : brk.sliceSounding() >= 0 ? brk.sliceSounding() : loopSlice;
+                rollAt = t16;
             }
             return;   // rollHit plays it
         }
         rollAt = -1;
-        if (killBreak.load() || bv == BK_REST) { brk.stop(); return; }
-        if (bv == BK_HOLD && atStart) return;
-        brk.play(sl >= 0 ? sl : s, (float)frac);
+        if (killBreak.load() || sl == -2) { brk.stop(); return; }
+        if (hold && atStart) { if (fx) brk.fxNow(fx, stepLen); return; }
+        if (hold) sl = loopSlice;   // (coming in mid-step on a HOLD: the loop's own)
+        PlayOpt o;
+        o.pitch = (float)src->pitch;
+        o.rev = (src->flags & SF_REV) != 0;
+        o.gain = std::min(1.27f, (float)src->vel / 100.0f);
+        o.fx = fx;
+        o.stepLen = stepLen / (float)std::max<int>(1, src->rat);
+        brk.play(sl, (float)frac, o);
+        if (atStart)
+            for (int j = 1; j < src->rat; ++j) addEv({t16 + len16 * j / src->rat, 4, 0, sl, o, false, 0});
     }
     void rollHit() {
         int r = roll.load();
@@ -191,7 +335,7 @@ private:
     }
     void render(int i, int m) {
         kick.render(bufK.data() + i, m);
-        for (Drum& d : drum) d.render(bufD.data() + i, m);
+        for (Drum& d : drum) d.render(bufDL.data() + i, bufDR.data() + i, m);
         brk.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
         // the DJ filter: left a lowpass from 20 kHz down, right a highpass from 20 Hz up
         float f = mix.brkFilter;
@@ -215,13 +359,18 @@ private:
     Drum drum[3];
     BreakPlayer brk;
     MixParams mix;
-    std::vector<float> bufK, bufD, bufL, bufR;
+    Pattern pats[kPatterns];
+    std::vector<float> bufK, bufDL, bufDR, bufL, bufR;
     Svf flt, fltR;
+    Rng rng;
     float fltSm = 0, fltK = 0.001f, duckG = 1, duckRel = 0.0005f;
     bool running = false;
-    double pos = 0, rollAt = -1;
-    long nextStep = 0;
-    int rollSlice = 0, handSlice = -1;
+    double pos = 0, rollAt = -1, per = 0.001;
+    long nextStep = 0, k0 = 0;
+    int rollSlice = 0, handSlice = -1, cyc[3] = {};
+    static constexpr int kEv = 96;
+    Ev ev[kEv];
+    int nEv = 0;
 };
 
 }  // namespace lbx

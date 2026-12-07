@@ -3,6 +3,19 @@
 
 using namespace juce;
 
+static const char* const LANE[lbx::L_N] = {"BREAK", "B.KICK", "B.SNARE", "B.HAT", "B.FX", "KICK", "SNARE", "HAT", "CLAP"};
+
+Colour th::lane(int l) {
+    switch (l) {
+    case lbx::L_BREAK: return accent;
+    case lbx::L_BK: case lbx::L_KICK: return kick;
+    case lbx::L_BS: case lbx::L_SNARE: return snare;
+    case lbx::L_BH: case lbx::L_HAT: return hat;
+    case lbx::L_BFX: return fx;
+    default: return clap;
+    }
+}
+
 Font th::font(float h, int weight) {
     static Typeface::Ptr tf[3] = {
         Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedMedium_ttf, BinaryData::BarlowCondensedMedium_ttfSize),
@@ -16,14 +29,32 @@ Font th::font(float h, int weight) {
 Look::Look() {
     setColour(TextButton::buttonColourId, th::panel2);
     setColour(TextButton::textColourOffId, th::ink);
+    setColour(TextButton::buttonOnColourId, th::accent);
+    setColour(TextButton::textColourOnId, th::bg);
     setColour(ComboBox::outlineColourId, th::line);
+    setColour(ComboBox::backgroundColourId, th::panel2);
+    setColour(ComboBox::textColourId, th::ink);
     setColour(PopupMenu::backgroundColourId, th::panel);
     setColour(PopupMenu::textColourId, th::ink);
     setColour(PopupMenu::highlightedBackgroundColourId, th::accent);
     setColour(PopupMenu::highlightedTextColourId, th::bg);
+    setColour(Label::textColourId, th::ink);
+    setColour(Label::textWhenEditingColourId, th::ink);
+    setColour(TextEditor::backgroundColourId, th::panel2);
+    setColour(TextEditor::textColourId, th::ink);
+    setColour(TextEditor::highlightColourId, th::accent.withAlpha(0.3f));
+    setColour(CaretComponent::caretColourId, th::accent);
+    setColour(ToggleButton::textColourId, th::ink);
+    setColour(ToggleButton::tickColourId, th::accent);
+    setColour(Slider::trackColourId, th::accent);
+    setColour(Slider::backgroundColourId, th::panel2);
+    setColour(Slider::thumbColourId, th::ink);
+    setColour(Slider::textBoxTextColourId, th::ink);
+    setColour(Slider::textBoxOutlineColourId, th::line);
+    setColour(BubbleComponent::backgroundColourId, th::panel);
 }
-
 Font Look::getTextButtonFont(TextButton&, int) { return th::font(15, 2); }
+Font Look::getPopupMenuFont() { return th::font(16, 1); }
 
 void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, Slider& s) {
     auto r = Rectangle<float>((float)x, (float)y, (float)w, (float)h).reduced(3);
@@ -47,13 +78,25 @@ void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, 
     g.drawLine(Line<float>(c.getPointOnCircumference(rad * 0.15f, ang), tip), 2.0f);
 }
 
-void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider& s) {
-    // the DJ filter: a long track, its middle open; left a lowpass, right a highpass
+void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle st, Slider& s) {
     auto r = Rectangle<float>((float)x, (float)y, (float)w, (float)h);
-    float cy = r.getCentreY(), mid = r.getCentreX();
+    float cy = r.getCentreY();
+    if (!(bool)s.getProperties()["dj"]) {   // a plain bar (the step editor)
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(r.withHeight(6).withCentre({r.getCentreX(), cy}), 3);
+        float from = (bool)s.getProperties()["bip"] ? r.getCentreX() : r.getX();
+        g.setColour(th::accent);
+        g.fillRoundedRectangle(jmin(from, pos), cy - 3, std::abs(pos - from), 6, 3);
+        g.setColour(th::ink);
+        g.fillEllipse(pos - 6, cy - 6, 12, 12);
+        ignoreUnused(st);
+        return;
+    }
+    // the DJ filter: a long track, its middle open; left a lowpass, right a highpass
+    float mid = r.getCentreX();
     g.setColour(th::panel2);
     g.fillRoundedRectangle(r.withHeight(8).withCentre({mid, cy}), 4);
-    g.setColour(s.isEnabled() ? th::accent : th::dim);
+    g.setColour(th::accent);
     float a = jmin(pos, mid), b = jmax(pos, mid);
     if (b - a > 1) g.fillRoundedRectangle(a, cy - 4, b - a, 8, 4);
     g.setColour(th::line);
@@ -72,11 +115,9 @@ Knob::Knob(Processor& p, const char* id, const char* nm, Colour c, bool bipolar)
     s.getProperties().set("col", (int64)c.getARGB());
     s.getProperties().set("bip", bipolar);
     s.setMouseDragSensitivity(180);
-    s.setVelocityBasedMode(false);
-    s.setPopupDisplayEnabled(false, false, nullptr);
-    auto* prm = p.params.getParameter(id);
-    att = std::make_unique<SliderParameterAttachment>(*dynamic_cast<RangedAudioParameter*>(prm), s);
-    s.setDoubleClickReturnValue(true, (double)dynamic_cast<RangedAudioParameter*>(prm)->convertFrom0to1(prm->getDefaultValue()));
+    auto* prm = dynamic_cast<RangedAudioParameter*>(p.params.getParameter(id));
+    att = std::make_unique<SliderParameterAttachment>(*prm, s);
+    s.setDoubleClickReturnValue(true, (double)prm->convertFrom0to1(prm->getDefaultValue()));
     s.onValueChange = [this] { repaint(); };
     s.textFromValueFunction = [prm](double) { return prm->getCurrentValueAsText(); };
     addAndMakeVisible(s);
@@ -107,22 +148,25 @@ void Selector::paint(Graphics& g) {
     g.drawText(CharPointer_UTF8("\xe2\x96\xb6"), in.removeFromRight(14), Justification::centred);
     if (label.isNotEmpty()) {
         g.setFont(th::font(12, 1));
-        g.drawText(label, in.removeFromLeft(48), Justification::centredLeft);
+        g.drawText(label, in.removeFromLeft(labelW), Justification::centredLeft);
     }
     g.setColour(th::ink);
-    g.setFont(th::font(18, 2));
+    g.setFont(th::font(17, 2));
     g.drawText(text ? text() : String(), in, Justification::centred, true);
 }
 void Selector::mouseDown(const MouseEvent& e) {
-    if (step) step(e.x < getWidth() / 2 ? -1 : 1);
+    if (step) step(e.x < getWidth() / 2 ? -1 : 1, e.mods.isShiftDown());
+    repaint();
+}
+void Selector::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
+    if (step && std::abs(w.deltaY) > 0.0f) step(w.deltaY > 0 ? 1 : -1, e.mods.isShiftDown());
     repaint();
 }
 
-// ---- the break and its slices ----
+// ---- the break, its slices and their roles ----
 
 void BreakView::build() {
-    const lbx::Break* b = proc.breaks.empty() ? nullptr
-        : &proc.breaks[(size_t)jlimit(0, (int)proc.breaks.size() - 1, (int)proc.params.getRawParameterValue("b_index")->load())];
+    const lbx::Break* b = proc.breakAt(proc.breakIndex());
     if (b == shown && getWidth() == shownW) return;
     shown = b; shownW = getWidth();
     lo.assign((size_t)shownW, 0); hi.assign((size_t)shownW, 0);
@@ -134,18 +178,23 @@ void BreakView::build() {
         lo[(size_t)x] = mn; hi[(size_t)x] = mx;
     }
 }
-int BreakView::sliceAt(float x) const { return jlimit(0, lbx::kSteps - 1, (int)(x / (float)getWidth() * lbx::kSteps)); }
+int BreakView::sliceAt(float x) const {
+    int n = shown ? shown->slices() : 32;
+    return jlimit(0, n - 1, (int)(x / (float)getWidth() * (float)n));
+}
 void BreakView::paint(Graphics& g) {
     build();
     auto r = getLocalBounds().toFloat();
     g.setColour(th::panel);
     g.fillRoundedRectangle(r, 6);
-    float w = r.getWidth(), h = r.getHeight(), cy = h * 0.5f + 8, amp = (h - 26) * 0.5f;
-    int sl = proc.engine.heldSlice.load(), now = proc.engine.stepNow.load();
-    float sw = w / lbx::kSteps;
-    // the slice playing, the one held
-    if (now >= 0) { g.setColour(th::accent.withAlpha(0.07f)); g.fillRect(now * sw, 0.0f, sw, h); }
-    if (sl >= 0) { g.setColour(th::accent.withAlpha(0.18f)); g.fillRect(sl * sw, 0.0f, sw, h); }
+    if (!shown) return;
+    int ns = shown->slices();
+    float w = r.getWidth(), wh = r.getHeight() - roleH, cy = wh * 0.5f + 8, amp = (wh - 26) * 0.5f, sw = w / (float)ns;
+    int held = proc.engine.heldSlice.load(), snd = -1;
+    float pos = proc.engine.brkPos.load();
+    if (pos >= 0) snd = jlimit(0, ns - 1, (int)(pos * (float)ns));
+    if (snd >= 0) { g.setColour(th::accent.withAlpha(0.08f)); g.fillRect((float)snd * sw, 0.0f, sw, wh); }
+    if (held >= 0) { g.setColour(th::accent.withAlpha(0.2f)); g.fillRect((float)held * sw, 0.0f, sw, wh); }
     // the wave
     g.setColour(th::ink.withAlpha(0.85f));
     float scale = 1.0f;
@@ -154,160 +203,369 @@ void BreakView::paint(Graphics& g) {
         g.fillRect((float)x, cy - hi[x] / scale * amp, 1.0f, jmax(1.0f, (hi[x] - lo[x]) / scale * amp));
     // the slices: a line each, every beat stronger, the numbers on top
     g.setFont(th::font(11, 1));
-    for (int k = 0; k < lbx::kSteps; ++k) {
-        float x = k * sw;
+    int every = ns > 64 ? 4 : ns > 32 ? 2 : 1;
+    for (int k = 0; k < ns; ++k) {
+        float x = (float)k * sw;
         g.setColour(k % 4 == 0 ? th::dim : th::line);
-        g.fillRect(x, 16.0f, 1.0f, h - 16);
-        g.setColour(k == now ? th::accent : k % 4 == 0 ? th::ink : th::dim);
-        g.drawText(String(k + 1), Rectangle<float>(x, 1, sw, 14), Justification::centred, false);
+        g.fillRect(x, 16.0f, 1.0f, wh - 16);
+        if (k % every == 0) {
+            g.setColour(k == snd ? th::accent : k % 4 == 0 ? th::ink : th::dim);
+            g.drawText(String(k + 1), Rectangle<float>(x, 1, sw * (float)every, 14), Justification::centredLeft, false);
+        }
     }
-    // the playhead
-    float pos = proc.engine.brkPos.load();
-    if (pos >= 0) { g.setColour(Colours::white); g.fillRect(pos * w - 1, 16.0f, 2.0f, h - 16); }
-    if (shown) {
-        g.setColour(th::dim);
-        g.setFont(th::font(12, 1));
-        g.drawText(String(shown->bpm, 0) + " BPM  -  " + String(shown->bars) + " BARS  -  " + String(shown->slices()) + " SLICES",
-                   Rectangle<float>(6, h - 16, w - 12, 14), Justification::bottomRight, false);
-    }
-}
-void BreakView::mouseDown(const MouseEvent& e) { proc.engine.heldSlice.store(sliceAt((float)e.x)); repaint(); }
-void BreakView::mouseDrag(const MouseEvent& e) {
-    int s = sliceAt((float)e.x);
-    if (s != proc.engine.heldSlice.load()) proc.engine.heldSlice.store(s);
-}
-void BreakView::mouseUp(const MouseEvent&) { proc.engine.heldSlice.store(-1); repaint(); }
-
-// ---- the pattern ----
-
-static const char* const LANE[lbx::L_N] = {"BREAK", "KICK", "SNARE", "HAT", "CLAP"};
-
-Rectangle<float> SeqGrid::cell(int lane, int step) const {
-    float w = (float)(getWidth() - labelW), cw = w / lbx::kSteps, ch = (float)getHeight() / lbx::L_N;
-    float gap = (step % 4 == 3) ? 4.0f : 2.0f;
-    return {labelW + step * cw, lane * ch + 1, cw - gap, ch - 3};
-}
-bool SeqGrid::at(Point<float> p, int& lane, int& step) const {
-    if (p.x < labelW) return false;
-    lane = (int)(p.y / ((float)getHeight() / lbx::L_N));
-    step = (int)((p.x - labelW) / ((float)(getWidth() - labelW) / lbx::kSteps));
-    return lane >= 0 && lane < lbx::L_N && step >= 0 && step < lbx::kSteps;
-}
-void SeqGrid::paint(Graphics& g) {
-    const lbx::Pattern& P = proc.engine.patterns[editing];
-    int now = proc.engine.patternNow.load() == editing ? proc.engine.stepNow.load() : -1;
-    float ch = (float)getHeight() / lbx::L_N;
-    for (int l = 0; l < lbx::L_N; ++l) {
-        auto lab = Rectangle<float>(0, l * ch + 1, labelW - 8.0f, ch - 3);
-        g.setColour(th::panel2);
-        g.fillRoundedRectangle(lab, 4);
-        g.setColour(th::lane[l]);
-        g.fillRect(lab.withWidth(4));
-        g.setColour(th::ink);
-        g.setFont(th::font(15, 2));
-        g.drawText(LANE[l], lab.withTrimmedLeft(12), Justification::centredLeft, false);
-        for (int k = 0; k < lbx::kSteps; ++k) {
-            auto r = cell(l, k);
-            uint8_t v = P.get(l, k);
-            bool beat = k % 4 == 0;
-            Colour off = beat ? Colour(0xff1f1e1c) : th::panel2;
-            if (l == lbx::L_BREAK) {
-                // the loop's own slice faint, another slice bright with its number, HOLD a line, REST a cross
-                bool own = v == lbx::BK_LOOP, slice = v >= lbx::BK_SLICE0 && v < lbx::BK_SLICE0 + lbx::kSteps;
-                g.setColour(slice ? th::accent.withAlpha(0.9f) : off);
-                g.fillRoundedRectangle(r, 3);
-                g.setFont(th::font(12, 2));
-                if (own) { g.setColour(th::dim); g.drawText(String(k + 1), r, Justification::centred, false); }
-                else if (slice) { g.setColour(th::bg); g.drawText(String(v - lbx::BK_SLICE0 + 1), r, Justification::centred, false); }
-                else if (v == lbx::BK_HOLD) { g.setColour(th::ink); g.fillRect(r.getX() + 2, r.getCentreY() - 1, r.getWidth() - 2, 2.0f); }
-                else if (v == lbx::BK_REST) {
-                    g.setColour(th::lane[1]);
-                    auto c = r.reduced(r.getWidth() * 0.3f, r.getHeight() * 0.3f);
-                    g.drawLine(Line<float>(c.getTopLeft(), c.getBottomRight()), 2);
-                    g.drawLine(Line<float>(c.getTopRight(), c.getBottomLeft()), 2);
-                }
-            } else {
-                Colour c = th::lane[l];
-                g.setColour(v ? (v >= 2 ? c : c.withAlpha(0.6f)) : off);
-                g.fillRoundedRectangle(r, 3);
-                if (l == lbx::L_HAT && v == 2) {   // open: hollow at the top
-                    g.setColour(th::bg);
-                    g.fillRoundedRectangle(r.reduced(4).withHeight(r.getHeight() * 0.4f), 2);
-                }
-                if (v >= 2 && l != lbx::L_HAT) { g.setColour(th::bg); g.fillEllipse(r.getCentreX() - 2.5f, r.getCentreY() - 2.5f, 5, 5); }
-                if (l == lbx::L_HAT && v == 3) { g.setColour(th::bg); g.fillEllipse(r.getCentreX() - 2.5f, r.getCentreY() - 2.5f, 5, 5); }
-            }
-            if (k == now) { g.setColour(Colours::white.withAlpha(0.22f)); g.fillRoundedRectangle(r, 3); }
+    if (pos >= 0) { g.setColour(Colours::white); g.fillRect(pos * w - 1, 16.0f, 2.0f, wh - 16); }
+    // the roles: K S H rows, a slice's cell lit when it has the role (a click changes it)
+    static const char* RN[3] = {"K", "S", "H"};
+    static const uint8_t RB[3] = {lbx::R_K, lbx::R_S, lbx::R_H};
+    const Colour RC[3] = {th::kick, th::snare, th::hat};
+    for (int j = 0; j < 3; ++j) {
+        float y = wh + (float)j * 13.0f;
+        for (int k = 0; k < ns; ++k) {
+            auto c = Rectangle<float>((float)k * sw + 1, y + 1, sw - 2, 11);
+            bool on = (shown->roles[(size_t)k] & RB[j]) != 0;
+            g.setColour(on ? RC[j] : th::panel2);
+            g.fillRoundedRectangle(c, 2);
+            if (on && sw > 10) { g.setColour(th::bg); g.setFont(th::font(10, 2)); g.drawText(RN[j], c, Justification::centred, false); }
         }
     }
 }
-void SeqGrid::breakStep(int step, int d) {
-    // LOOP, the slices 1..32, HOLD, REST, round
-    static const int N = lbx::kSteps + 3;
-    auto& P = proc.engine.patterns[editing];
-    uint8_t v = P.get(lbx::L_BREAK, step);
-    int i = v == lbx::BK_LOOP ? 0 : v == lbx::BK_HOLD ? N - 2 : v == lbx::BK_REST ? N - 1 : v;
-    i = ((i + d) % N + N) % N;
-    P.set(lbx::L_BREAK, step, (uint8_t)(i == 0 ? lbx::BK_LOOP : i == N - 2 ? lbx::BK_HOLD : i == N - 1 ? lbx::BK_REST : i));
-    repaint();
-}
-void SeqGrid::breakMenu(int step) {
-    PopupMenu m, sl;
-    m.addItem(1000, "LOOP (its own slice)");
-    m.addItem(1001, "HOLD (the slice before rings on)");
-    m.addItem(1002, "REST (silence)");
-    for (int k = 0; k < lbx::kSteps; ++k) sl.addItem(1 + k, "SLICE " + String(k + 1));
-    m.addSubMenu("SLICE", sl);
-    m.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [this, step](int r) {
-        if (!r) return;
-        uint8_t v = r == 1000 ? lbx::BK_LOOP : r == 1001 ? lbx::BK_HOLD : r == 1002 ? lbx::BK_REST : (uint8_t)r;
-        proc.engine.patterns[editing].set(lbx::L_BREAK, step, v);
+void BreakView::mouseDown(const MouseEvent& e) {
+    if (!shown) return;
+    float wh = (float)getHeight() - roleH;
+    if (e.position.y >= wh) {   // a role toggled
+        int j = jlimit(0, 2, (int)((e.position.y - wh) / 13.0f));
+        static const uint8_t RB[3] = {lbx::R_K, lbx::R_S, lbx::R_H};
+        proc.toggleRole(sliceAt(e.position.x), RB[j]);
         repaint();
-    });
-}
-void SeqGrid::mouseDown(const MouseEvent& e) {
-    int l, k;
-    if (!at(e.position, l, k)) {
-        // a lane's name: hear it
-        int lane = (int)(e.position.y / ((float)getHeight() / lbx::L_N));
-        if (lane >= 1 && lane < lbx::L_N) proc.engine.audition.store(lane - 1);
         return;
     }
-    auto& P = proc.engine.patterns[editing];
-    dragLane = l; dragStep = k; dragY = e.position.y;
-    if (l == lbx::L_BREAK) {
-        if (e.mods.isPopupMenu()) { dragLane = -1; breakMenu(k); }
-        return;
-    }
-    uint8_t v = P.get(l, k);
-    if (e.mods.isPopupMenu() || e.mods.isShiftDown()) paintVal = v == 2 ? 1 : 2;   // accent (the HAT: open)
-    else paintVal = v ? 0 : 1;
-    P.set(l, k, (uint8_t)paintVal);
+    playing = true;
+    proc.engine.heldSlice.store(sliceAt(e.position.x));
     repaint();
+}
+void BreakView::mouseDrag(const MouseEvent& e) {
+    if (!playing) return;
+    int s = sliceAt(e.position.x);
+    if (s != proc.engine.heldSlice.load()) proc.engine.heldSlice.store(s);
+}
+void BreakView::mouseUp(const MouseEvent&) {
+    if (playing) proc.engine.heldSlice.store(-1);
+    playing = false;
+    repaint();
+}
+
+// ---- a step's settings (right click) ----
+
+class StepEditor : public Component {
+public:
+    StepEditor(Processor& p, int pat, int lane, int step, std::function<void()> changed)
+        : proc(p), P(pat), L(lane), S(step), onChange(std::move(changed)) {
+        lbx::Step& s = st();
+        title = String(LANE[L]) + "  STEP " + String(S + 1);
+        const lbx::Break* b = proc.breakAt(proc.breakIndex());
+        int ns = b ? b->slices() : 32;
+        if (L == lbx::L_BREAK) {
+            what.addItem("LOOP (its own slice)", 1);
+            what.addItem("HOLD (rings on)", 2);
+            what.addItem("REST (silence)", 3);
+            for (int k = 0; k < ns; ++k) what.addItem("SLICE " + String(k + 1), 10 + k);
+            what.setSelectedId(s.v == lbx::BK_LOOP ? 1 : s.v == lbx::BK_HOLD ? 2 : s.v == lbx::BK_REST ? 3 : 10 + (s.v - lbx::BK_SLICE0) % ns,
+                               dontSendNotification);
+            what.onChange = [this] {
+                int id = what.getSelectedId();
+                st().v = id == 1 ? lbx::BK_LOOP : id == 2 ? lbx::BK_HOLD : id == 3 ? lbx::BK_REST : (uint8_t)(lbx::BK_SLICE0 + id - 10);
+                onChange();
+            };
+            addAndMakeVisible(what);
+        } else if (L == lbx::L_BFX) {
+            for (int f = 0; f < lbx::BFX_N; ++f) what.addItem(f ? lbx::bfxName(f) : "NONE", f + 1);
+            what.setSelectedId(s.v + 1, dontSendNotification);
+            what.onChange = [this] { st().v = (uint8_t)(what.getSelectedId() - 1); onChange(); };
+            addAndMakeVisible(what);
+        } else {
+            on.setButtonText("ON");
+            on.setToggleState(s.v != 0, dontSendNotification);
+            on.onClick = [this] { st().v = on.getToggleState() ? 1 : 0; onChange(); };
+            addAndMakeVisible(on);
+        }
+        auto slider = [this](Slider& sl, const char* nm, double lo, double hi, double v, bool bip, std::function<void(int)> set) {
+            sl.setSliderStyle(Slider::LinearHorizontal);
+            sl.setTextBoxStyle(Slider::TextBoxRight, false, 52, 20);
+            sl.setRange(lo, hi, 1);
+            sl.setValue(v, dontSendNotification);
+            sl.getProperties().set("bip", bip);
+            sl.onValueChange = [this, &sl, set] { set((int)sl.getValue()); onChange(); };
+            sl.setName(nm);
+            addAndMakeVisible(sl);
+        };
+        if (L != lbx::L_BFX) {
+            slider(vel, "VELOCITY", 1, 127, s.vel, false, [this](int v) { st().vel = (uint8_t)v; });
+            slider(pitch, "PITCH", -24, 24, s.pitch, true, [this](int v) { st().pitch = (int8_t)v; });
+            int ri = 0;
+            for (int k = 0; k < 6; ++k) if (lbx::kRatchets[k] == s.rat) ri = k;
+            slider(rat, "RATCHET", 0, 5, ri, false, [this](int v) { st().rat = lbx::kRatchets[jlimit(0, 5, v)]; });
+            rat.textFromValueFunction = [](double v) { return "x" + String(lbx::kRatchets[jlimit(0, 5, (int)v)]); };
+            rat.updateText();
+            flag.setButtonText(L == lbx::L_HAT ? "OPEN HAT" : "REVERSED");
+            flag.setToggleState((s.flags & (L == lbx::L_HAT ? lbx::SF_OPEN : lbx::SF_REV)) != 0, dontSendNotification);
+            flag.onClick = [this] {
+                uint8_t f = L == lbx::L_HAT ? lbx::SF_OPEN : lbx::SF_REV;
+                st().flags = (uint8_t)(flag.getToggleState() ? st().flags | f : st().flags & ~f);
+                onChange();
+            };
+            if (L != lbx::L_CLAP && L != lbx::L_SNARE && L != lbx::L_KICK) addAndMakeVisible(flag);
+        }
+        slider(chance, "CHANCE", 0, 100, s.chance, false, [this](int v) { st().chance = (uint8_t)v; });
+        chance.textFromValueFunction = [](double v) { return String((int)v) + " %"; };
+        chance.updateText();
+        setSize(300, L == lbx::L_BFX ? 104 : 214);
+    }
+    void paint(Graphics& g) override {
+        g.fillAll(th::panel);
+        g.setColour(th::lane(L));
+        g.setFont(th::font(17, 2));
+        g.drawText(title, 12, 6, getWidth() - 24, 22, Justification::centredLeft);
+        g.setColour(th::dim);
+        g.setFont(th::font(13, 1));
+        for (auto* c : {&vel, &pitch, &rat, &chance})
+            if (c->isVisible()) g.drawText(c->getName(), 12, c->getY(), 70, c->getHeight(), Justification::centredLeft);
+    }
+    void resized() override {
+        int y = 32;
+        if (what.isVisible()) { what.setBounds(12, y, getWidth() - 24, 26); y += 34; }
+        if (on.isVisible()) { on.setBounds(12, y, 90, 24); if (flag.isVisible()) flag.setBounds(120, y, 140, 24); y += 32; }
+        else if (flag.isVisible()) { flag.setBounds(12, y, 140, 24); y += 32; }
+        for (auto* c : {&vel, &pitch, &rat, &chance})
+            if (c->isVisible()) { c->setBounds(84, y, getWidth() - 96, 26); y += 32; }
+    }
+private:
+    lbx::Step& st() { return proc.model[P].s[L][S]; }
+    Processor& proc;
+    int P, L, S;
+    std::function<void()> onChange;
+    String title;
+    ComboBox what;
+    ToggleButton on, flag;
+    Slider vel, pitch, rat, chance;
+};
+
+// ---- the pattern ----
+
+Rectangle<float> SeqGrid::laneRect(int l) const {
+    float y = (float)(l * laneH + (l >= lbx::L_KICK ? gap : 0));
+    return {0, y, (float)getWidth(), (float)laneH - 3};
+}
+Rectangle<float> SeqGrid::cell(int lane, int col) const {
+    float cw = (float)(getWidth() - labelW) / 32.0f, gp = (col % 4 == 3) ? 4.0f : 2.0f;
+    auto r = laneRect(lane);
+    return {labelW + (float)col * cw, r.getY(), cw - gp, r.getHeight()};
+}
+Rectangle<float> SeqGrid::lenBox(int lane) const {
+    auto r = laneRect(lane);
+    return {labelW - 58.0f, r.getY() + 2, 48.0f, r.getHeight() - 4};
+}
+int SeqGrid::laneAt(float y) const {
+    for (int l = 0; l < lbx::L_N; ++l) {
+        auto r = laneRect(l);
+        if (y >= r.getY() - 1 && y < r.getY() + laneH) return l;
+    }
+    return -1;
+}
+bool SeqGrid::at(Point<float> p, int& lane, int& step) const {
+    if (p.x < labelW) return false;
+    lane = laneAt(p.y);
+    int col = (int)((p.x - labelW) / ((float)(getWidth() - labelW) / 32.0f));
+    if (lane < 0 || col < 0 || col >= 32) return false;
+    step = (view + col) % proc.model[editing].len[lane];
+    return true;
+}
+
+void SeqGrid::paint(Graphics& g) {
+    const lbx::Pattern& P = proc.model[editing];
+    bool playingThis = proc.engine.patternNow.load() == editing;
+    int ps = playingThis ? proc.engine.patStep.load() : -1;
+    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    int ns = b ? b->slices() : 32;
+    for (int l = 0; l < lbx::L_N; ++l) {
+        auto lr = laneRect(l);
+        Colour lc = th::lane(l);
+        int len = P.len[l];
+        // the name, the length, a sample's mark
+        auto lab = lr.withWidth((float)labelW - 6);
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(lab, 3);
+        g.setColour(lc);
+        g.fillRect(lab.withWidth(4));
+        g.setColour(lbx::breakLane(l) ? th::ink : lc);
+        g.setFont(th::font(14, 2));
+        g.drawText(LANE[l], lab.withTrimmedLeft(10), Justification::centredLeft, false);
+        if (l >= lbx::L_KICK && proc.sampleAt(l - lbx::L_KICK)) {
+            g.setColour(th::accent);
+            g.setFont(th::font(10, 2));
+            g.drawText("SMP", lab.withTrimmedLeft(62).withWidth(26), Justification::centredLeft, false);
+        }
+        auto lb = lenBox(l);
+        g.setColour(th::bg);
+        g.fillRoundedRectangle(lb, 3);
+        g.setColour(len != 32 ? th::accent : th::dim);
+        g.setFont(th::font(13, 2));
+        g.drawText(String(len), lb, Justification::centred, false);
+        g.setColour(th::line);
+        g.setFont(th::font(10, 1));
+        g.drawText(CharPointer_UTF8("\xe2\x97\x80"), lb.withWidth(12), Justification::centred, false);
+        g.drawText(CharPointer_UTF8("\xe2\x96\xb6"), lb.withTrimmedLeft(36), Justification::centred, false);
+        for (int col = 0; col < 32; ++col) {
+            int idx = view + col, k = idx % len;
+            bool ghost = idx >= len;   // past the lane's length: its steps again, as they will sound
+            const lbx::Step& s = P.s[l][k];
+            auto r = cell(l, col);
+            float a = ghost ? 0.3f : 1.0f;
+            Colour off = idx % 4 == 0 ? Colour(0xff1f1e1c) : th::panel2;
+            g.setColour(off.withMultipliedAlpha(ghost ? 0.5f : 1.0f));
+            g.fillRoundedRectangle(r, 3);
+            g.setFont(th::font(11, 2));
+            if (l == lbx::L_BREAK) {
+                bool slice = s.v >= lbx::BK_SLICE0 && s.v < lbx::BK_HOLD;
+                if (s.v == lbx::BK_LOOP) {
+                    g.setColour(th::dim.withMultipliedAlpha(a));
+                    g.drawText(String(k % ns + 1), r, Justification::centred, false);
+                } else if (slice) {
+                    g.setColour(th::accent.withAlpha(0.9f * a));
+                    g.fillRoundedRectangle(r, 3);
+                    g.setColour(th::bg);
+                    g.drawText(String((s.v - lbx::BK_SLICE0) % ns + 1), r, Justification::centred, false);
+                } else if (s.v == lbx::BK_HOLD) {
+                    g.setColour(th::ink.withMultipliedAlpha(a));
+                    g.fillRect(r.getX() + 2, r.getCentreY() - 1, r.getWidth() - 2, 2.0f);
+                } else {
+                    g.setColour(th::kick.withMultipliedAlpha(a));
+                    auto c = r.reduced(r.getWidth() * 0.32f, r.getHeight() * 0.28f);
+                    g.drawLine(Line<float>(c.getTopLeft(), c.getBottomRight()), 2);
+                    g.drawLine(Line<float>(c.getTopRight(), c.getBottomLeft()), 2);
+                }
+            } else if (l == lbx::L_BFX) {
+                if (s.v) {
+                    g.setColour(lc.withAlpha(0.85f * a));
+                    g.fillRoundedRectangle(r, 3);
+                    g.setColour(th::bg);
+                    g.drawText(lbx::bfxName(s.v), r, Justification::centred, false);
+                }
+            } else if (s.v) {
+                g.setColour(lc.withAlpha((0.35f + 0.65f * (float)s.vel / 127.0f) * a));
+                g.fillRoundedRectangle(r, 3);
+                if (s.vel >= 120) { g.setColour(th::bg.withAlpha(a)); g.fillEllipse(r.getCentreX() - 2.5f, r.getY() + 3, 5, 5); }
+                if (l == lbx::L_HAT && (s.flags & lbx::SF_OPEN)) {
+                    g.setColour(th::bg);
+                    g.drawRoundedRectangle(r.reduced(4, 4), 2, 2);
+                }
+            }
+            // the step's settings: a ratchet, a chance, a pitch, reversed
+            if (s.v && l != lbx::L_BFX) {
+                g.setFont(th::font(10, 2));
+                g.setColour(th::bg.withAlpha(a));
+                bool lit = l != lbx::L_BREAK || (s.v >= lbx::BK_SLICE0 && s.v < lbx::BK_HOLD);
+                if (!lit) g.setColour(th::ink.withAlpha(a));
+                if (s.rat > 1) g.drawText("x" + String(s.rat), r.reduced(2, 0), Justification::bottomLeft, false);
+                if (s.chance < 100) g.drawText("?", r.reduced(2, 0), Justification::topRight, false);
+                if (s.pitch) g.drawText((s.pitch > 0 ? "+" : "") + String(s.pitch), r.reduced(2, 0), Justification::bottomRight, false);
+                if (s.flags & lbx::SF_REV && l != lbx::L_HAT) g.drawText("R", r.reduced(2, 0), Justification::topLeft, false);
+            } else if (l == lbx::L_BREAK && s.v == lbx::BK_LOOP && (s.rat > 1 || s.pitch || (s.flags & lbx::SF_REV))) {
+                g.setFont(th::font(10, 2));
+                g.setColour(th::ink);
+                if (s.rat > 1) g.drawText("x" + String(s.rat), r.reduced(2, 0), Justification::bottomLeft, false);
+            }
+            if (ps >= 0 && ps % len == k && !ghost) { g.setColour(Colours::white.withAlpha(0.25f)); g.fillRoundedRectangle(r, 3); }
+        }
+    }
+}
+
+void SeqGrid::breakStep(int step, int d) {
+    // LOOP, the slices, HOLD, REST, round
+    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    int ns = b ? b->slices() : 32, N = ns + 3;
+    lbx::Step& s = pat().s[lbx::L_BREAK][step];
+    int i = s.v == lbx::BK_LOOP ? 0 : s.v == lbx::BK_HOLD ? N - 2 : s.v == lbx::BK_REST ? N - 1 : 1 + (s.v - lbx::BK_SLICE0) % ns;
+    i = ((i + d) % N + N) % N;
+    s.v = (uint8_t)(i == 0 ? lbx::BK_LOOP : i == N - 2 ? lbx::BK_HOLD : i == N - 1 ? lbx::BK_REST : lbx::BK_SLICE0 + i - 1);
+    changed();
+}
+
+void SeqGrid::editStep(int lane, int step) {
+    auto ed = std::make_unique<StepEditor>(proc, editing, lane, step, [this] { changed(); });
+    int col = ((step - view) % 32 + 32) % 32;
+    auto area = getScreenBounds().getTopLeft() + cell(lane, col).getCentre().toInt();
+    CallOutBox::launchAsynchronously(std::move(ed), Rectangle<int>(area.x - 2, area.y - 2, 4, 4), nullptr);
+}
+
+void SeqGrid::mouseDown(const MouseEvent& e) {
+    int l = laneAt(e.position.y);
+    if (l < 0) return;
+    if (inLabel(e.position.x)) {
+        auto lb = lenBox(l);
+        if (lb.contains(e.position)) {   // the length: ◀ shorter, ▶ longer (with SHIFT: halved, doubled)
+            int& dummy = dragStep; ignoreUnused(dummy);
+            uint8_t& len = pat().len[l];
+            bool left = e.position.x < lb.getCentreX();
+            int nl = e.mods.isShiftDown() ? (left ? len / 2 : len * 2) : len + (left ? -1 : 1);
+            len = (uint8_t)jlimit(1, lbx::kMaxSteps, nl);
+            changed();
+            return;
+        }
+        if (e.mods.isPopupMenu()) { if (laneMenu) laneMenu(l); return; }
+        if (l >= lbx::L_KICK) proc.engine.audition.store(l - lbx::L_KICK);
+        return;
+    }
+    int k;
+    if (!at(e.position, l, k)) return;
+    lbx::Step& s = pat().s[l][k];
+    dragLane = l; dragStep = k; dragY = e.position.y;
+    if (e.mods.isPopupMenu() || e.mods.isCommandDown()) { dragLane = -1; editStep(l, k); return; }
+    if (l == lbx::L_BREAK) return;   // (dragged up and down)
+    if (l == lbx::L_BFX) {           // a click: the next effect (SHIFT: the one before)
+        s.v = (uint8_t)((s.v + (e.mods.isShiftDown() ? lbx::BFX_N - 1 : 1)) % lbx::BFX_N);
+        dragLane = -1;
+        changed();
+        return;
+    }
+    if (e.mods.isShiftDown()) {      // SHIFT: an accent (the HAT: open)
+        if (!s.v) s.v = 1;
+        if (l == lbx::L_HAT) s.flags ^= lbx::SF_OPEN;
+        else s.vel = s.vel >= 120 ? 100 : 127;
+        dragLane = -1;
+        changed();
+        return;
+    }
+    paintVal = s.v ? 0 : 1;
+    s.v = paintVal;
+    changed();
 }
 void SeqGrid::mouseDrag(const MouseEvent& e) {
     if (dragLane < 0) return;
     if (dragLane == lbx::L_BREAK) {
-        // up and down: through LOOP, the slices, HOLD, REST
         int d = (int)((dragY - e.position.y) / 8.0f);
-        if (d) { breakStep(dragStep, d); dragY -= d * 8.0f; }
+        if (d) { breakStep(dragStep, d); dragY -= (float)d * 8.0f; }
         return;
     }
     int l, k;
-    if (at({e.position.x, (dragLane + 0.5f) * getHeight() / lbx::L_N}, l, k) && k != dragStep) {
-        proc.engine.patterns[editing].set(dragLane, k, (uint8_t)paintVal);
+    auto lr = laneRect(dragLane);
+    if (at({e.position.x, lr.getCentreY()}, l, k) && k != dragStep) {
+        pat().s[dragLane][k].v = paintVal;
         dragStep = k;
-        repaint();
+        changed();
     }
 }
 void SeqGrid::mouseUp(const MouseEvent&) { dragLane = -1; }
 void SeqGrid::mouseDoubleClick(const MouseEvent& e) {
     int l, k;
-    if (at(e.position, l, k) && l == lbx::L_BREAK) { proc.engine.patterns[editing].set(l, k, lbx::BK_LOOP); repaint(); }
+    if (at(e.position, l, k) && l == lbx::L_BREAK) { pat().s[l][k].v = lbx::BK_LOOP; changed(); }
 }
 void SeqGrid::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
-    int l, k;
-    if (at(e.position, l, k) && l == lbx::L_BREAK && std::abs(w.deltaY) > 0.0f) breakStep(k, w.deltaY > 0 ? 1 : -1);
+    if (std::abs(w.deltaY) <= 0.0f) return;
+    int d = w.deltaY > 0 ? 1 : -1, l = laneAt(e.position.y), k;
+    if (l >= 0 && inLabel(e.position.x) && lenBox(l).contains(e.position)) {
+        pat().len[l] = (uint8_t)jlimit(1, lbx::kMaxSteps, pat().len[l] + d);
+        changed();
+    } else if (at(e.position, l, k) && l == lbx::L_BREAK) breakStep(k, d);
 }
 
 // ---- a pad ----
@@ -341,28 +599,47 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
     addAndMakeVisible(brk);
     addAndMakeVisible(grid);
     grid.editing = proc.engine.patternNow.load();
+    grid.laneMenu = [this](int l) { laneMenu(l); };
 
-    // the break
+    // the break: which, its bars, its tempo, IMPORT
     brkSel.label = "BREAK";
-    brkSel.text = [this] {
-        if (proc.breaks.empty()) return String("NO BREAK");
-        int i = jlimit(0, (int)proc.breaks.size() - 1, (int)proc.params.getRawParameterValue("b_index")->load());
-        return String(proc.breaks[(size_t)i].name);
-    };
-    brkSel.step = [this](int d) {
-        int n = (int)proc.breaks.size();
-        if (!n) return;
-        auto* q = proc.params.getParameter("b_index");
-        int i = (int)proc.params.getRawParameterValue("b_index")->load();
-        i = ((i + d) % n + n) % n;
-        q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
+    brkSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->name) : String("NO BREAK"); };
+    brkSel.step = [this](int d, bool) {
+        int n = proc.breakCount();
+        if (n) proc.selectBreak(((proc.breakIndex() + d) % n + n) % n);
     };
     addAndMakeVisible(brkSel);
+    barsSel.label = "BARS"; barsSel.labelW = 34;
+    barsSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->bars) : String(); };
+    barsSel.step = [this](int d, bool) {
+        auto* b = proc.breakAt(proc.breakIndex());
+        if (!b) return;
+        static const int B[] = {1, 2, 4, 8};
+        int i = 0;
+        for (int k = 0; k < 4; ++k) if (B[k] == b->bars) i = k;
+        int nb = B[jlimit(0, 3, i + d)];
+        if (nb != b->bars) proc.setBreakTiming(nb, b->bpm * (float)nb / (float)b->bars);   // the same audio: its tempo follows
+    };
+    addAndMakeVisible(barsSel);
+    bpmSel.label = "BPM"; bpmSel.labelW = 30;
+    bpmSel.text = [this] { auto* b = proc.breakAt(proc.breakIndex()); return b ? String(b->bpm, 1) : String(); };
+    bpmSel.step = [this](int d, bool shift) {
+        auto* b = proc.breakAt(proc.breakIndex());
+        if (b) proc.setBreakTiming(b->bars, b->bpm + (float)d * (shift ? 0.1f : 1.0f));
+    };
+    addAndMakeVisible(bpmSel);
+    import.onClick = [this] {
+        chooseFile([this](const File& f) {
+            String err = proc.importBreak(f);
+            say(err.isEmpty() ? "BREAK IMPORTED: " + f.getFileName() : err);
+        });
+    };
+    addAndMakeVisible(import);
 
     // the kick
     kickSel.label = "PRESET";
     kickSel.text = [this] { int n; return String(lbx::kickPresets(n)[kickPreset].name); };
-    kickSel.step = [this](int d) {
+    kickSel.step = [this](int d, bool) {
         int n; lbx::kickPresets(n);
         kickPreset = ((kickPreset + d) % n + n) % n;
         proc.applyKickPreset(kickPreset);
@@ -373,28 +650,28 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
         static const char* T[] = {"CLIP", "TANH", "FOLD", "RECT", "TUBE", "CRUSH"};
         return String(T[jlimit(0, 5, (int)proc.params.getRawParameterValue("k_type")->load())]);
     };
-    typeSel.step = [this](int d) {
+    typeSel.step = [this](int d, bool) {
         auto* q = proc.params.getParameter("k_type");
         int i = ((int)proc.params.getRawParameterValue("k_type")->load() + d + 6) % 6;
         q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
     };
     addAndMakeVisible(typeSel);
 
-    Colour kc = th::lane[lbx::L_KICK];
     struct K { const char* id; const char* name; bool bip; };
     const K kick[] = {{"k_tune", "TUNE", false}, {"k_drop", "DROP", false}, {"k_dropms", "DROP TIME", false},
                       {"k_decay", "DECAY", false}, {"k_click", "CLICK", false}, {"k_punch", "PUNCH", false},
-                      {"k_drive", "DRIVE", false}, {"k_disto", "DISTO", false},
+                      {"k_drive", "DRIVE", false}, {"k_disto", "DISTO", false}, {"k_tone", "TONE", false},
                       {"k_eql", "PRE LOW", true}, {"k_eqm", "PRE MID", true}, {"k_eqmhz", "MID FREQ", false},
-                      {"k_eqh", "PRE HIGH", true}, {"k_tone", "TONE", false}, {"k_xsub", "SUB SPLIT", false},
-                      {"k_level", "LEVEL", false}};
-    for (auto& k : kick) addAndMakeVisible(kickKnobs.add(new Knob(p, k.id, k.name, kc, k.bip)));
+                      {"k_eqh", "PRE HIGH", true}, {"k_xsub", "SUB SPLIT", false}, {"k_body", "BODY", false},
+                      {"k_smp", "SAMPLE", false}, {"k_smptune", "SMP TUNE", true}, {"k_level", "LEVEL", false}};
+    for (auto& k : kick) addAndMakeVisible(kickKnobs.add(new Knob(p, k.id, k.name, th::kick, k.bip)));
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
+    const Colour dc[3] = {th::snare, th::hat, th::clap};
     for (int d = 0; d < 3; ++d)
         for (int q = 0; q < 4; ++q)
-            addAndMakeVisible(drumKnobs.add(new Knob(p, (String(dn[d]) + dk[q]).toRawUTF8(), dl[q], th::lane[2 + d], q == 1)));
+            addAndMakeVisible(drumKnobs.add(new Knob(p, (String(dn[d]) + dk[q]).toRawUTF8(), dl[q], dc[d], q == 1)));
     const K mix[] = {{"b_level", "BREAK", false}, {"b_pitch", "PITCH", true}, {"duck", "DUCK", false}, {"swing", "SWING", false},
                      {"m_kick", "KICK", false}, {"m_drums", "DRUMS", false}, {"master", "MASTER", false}};
     for (auto& k : mix) addAndMakeVisible(mixKnobs.add(new Knob(p, k.id, k.name, th::accent, k.bip)));
@@ -410,18 +687,19 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
         addAndMakeVisible(pd);
     }
     auto* kk = pads.add(new Pad());
-    kk->name = "KILL KICK"; kk->toggle = true; kk->col = th::lane[lbx::L_KICK];
+    kk->name = "KILL KICK"; kk->toggle = true; kk->col = th::kick;
     kk->lit = [this] { return proc.engine.killKick.load(); };
     kk->changed = [this](bool on) { proc.engine.killKick.store(on); };
     addAndMakeVisible(kk);
     auto* kb = pads.add(new Pad());
-    kb->name = "KILL BREAK"; kb->toggle = true; kb->col = th::lane[lbx::L_KICK];
+    kb->name = "KILL BREAK"; kb->toggle = true; kb->col = th::kick;
     kb->lit = [this] { return proc.engine.killBreak.load(); };
     kb->changed = [this](bool on) { proc.engine.killBreak.store(on); };
     addAndMakeVisible(kb);
 
     filter.setSliderStyle(Slider::LinearHorizontal);
     filter.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
+    filter.getProperties().set("dj", true);
     filterAtt = std::make_unique<SliderParameterAttachment>(*dynamic_cast<RangedAudioParameter*>(p.params.getParameter("b_filter")), filter);
     filter.setDoubleClickReturnValue(true, 0.0);
     addAndMakeVisible(filter);
@@ -440,52 +718,147 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
     addAndMakeVisible(tempo);
 
     // the pattern's tools
-    clear.onClick = [this] { proc.engine.patterns[grid.editing].clear(); grid.repaint(); };
-    copy.onClick = [this] { clip.copyFrom(proc.engine.patterns[grid.editing]); clipFull = true; };
-    paste.onClick = [this] { if (clipFull) { proc.engine.patterns[grid.editing].copyFrom(clip); grid.repaint(); } };
-    for (auto* b : {&clear, &copy, &paste}) addAndMakeVisible(b);
+    pickSel.label = "PICK"; pickSel.labelW = 30;
+    pickSel.text = [this] { return String(lbx::pickName(proc.model[grid.editing].pick)); };
+    pickSel.step = [this](int d, bool) {
+        auto& pk = proc.model[grid.editing].pick;
+        pk = (uint8_t)((pk + d + lbx::PK_N) % lbx::PK_N);
+        proc.commit(grid.editing);
+    };
+    addAndMakeVisible(pickSel);
+    patName.setEditable(false, true);
+    patName.setFont(th::font(17, 2));
+    patName.setJustificationType(Justification::centredLeft);
+    patName.setColour(Label::backgroundColourId, th::panel2);
+    patName.onTextChange = [this] {
+        auto& p2 = proc.model[grid.editing];
+        String t = patName.getText().toUpperCase().substring(0, 15);
+        std::memset(p2.name, 0, sizeof p2.name);
+        t.copyToUTF8(p2.name, sizeof p2.name - 1);
+        proc.commit(grid.editing);
+    };
+    patName.setTooltip("DOUBLE CLICK: RENAME");
+    patName.setText(proc.model[grid.editing].name, dontSendNotification);
+    addAndMakeVisible(patName);
+    view.onClick = [this] { grid.view = grid.view ? 0 : 32; grid.repaint(); };
+    clear.onClick = [this] {
+        auto& p2 = proc.model[grid.editing];
+        char nm[16]; std::memcpy(nm, p2.name, 16);
+        p2.clear();
+        std::memcpy(p2.name, nm, 16);
+        proc.commit(grid.editing);
+        grid.repaint();
+    };
+    copy.onClick = [this] { clip = proc.model[grid.editing]; clipFull = true; say("PATTERN COPIED"); };
+    paste.onClick = [this] {
+        if (!clipFull) return;
+        auto& p2 = proc.model[grid.editing];
+        char nm[16]; std::memcpy(nm, p2.name, 16);
+        p2 = clip;
+        std::memcpy(p2.name, nm, 16);
+        proc.commit(grid.editing);
+        grid.repaint();
+    };
+    for (auto* b : {&clear, &copy, &paste, &view}) addAndMakeVisible(b);
 
     startTimerHz(30);
 }
 Main::~Main() { setLookAndFeel(nullptr); }
 
+void Main::chooseFile(std::function<void(const File&)> then) {
+    chooser = std::make_unique<FileChooser>("LOAF BREAKER X", File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                         [then](const FileChooser& fc) { if (fc.getResult().existsAsFile()) then(fc.getResult()); });
+}
+
+void Main::laneMenu(int l) {
+    PopupMenu m, len;
+    bool drum = l >= lbx::L_KICK;
+    if (drum) {
+        int d = l - lbx::L_KICK;
+        m.addSectionHeader(LANE[l]);
+        m.addItem(1, "LOAD A SAMPLE...");
+        m.addItem(2, "THE SYNTHESIS (no sample)", true, proc.sampleAt(d) == nullptr);
+        if (auto* s = proc.sampleAt(d)) m.addItem(0, "SAMPLE: " + String(s->name), false);
+        m.addSeparator();
+    }
+    if (l != lbx::L_BREAK && l != lbx::L_BFX) {
+        m.addItem(10, "FILL: EVERY STEP");
+        m.addItem(11, "FILL: EVERY 2");
+        m.addItem(12, "FILL: EVERY 4");
+    }
+    m.addItem(13, "SHIFT LEFT");
+    m.addItem(14, "SHIFT RIGHT");
+    m.addItem(15, "CLEAR THE LANE");
+    for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64}) len.addItem(100 + n, String(n) + " STEPS", true, proc.model[grid.editing].len[l] == n);
+    m.addSubMenu("LENGTH", len);
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&grid), [this, l](int r) {
+        auto& P = proc.model[grid.editing];
+        int len2 = P.len[l];
+        if (r == 1) chooseFile([this, l](const File& f) {
+            String err = proc.importSample(l - lbx::L_KICK, f);
+            say(err.isEmpty() ? String(LANE[l]) + ": " + f.getFileName() : err);
+            grid.repaint();
+        });
+        else if (r == 2) proc.clearSample(l - lbx::L_KICK);
+        else if (r >= 10 && r <= 12) {
+            int every = r == 10 ? 1 : r == 11 ? 2 : 4;
+            for (int k = 0; k < len2; ++k) P.s[l][k].v = k % every == 0 ? 1 : 0;
+        } else if (r == 13 || r == 14) {
+            lbx::Step t[lbx::kMaxSteps];
+            for (int k = 0; k < len2; ++k) t[k] = P.s[l][k];
+            for (int k = 0; k < len2; ++k) P.s[l][k] = t[(k + (r == 13 ? 1 : len2 - 1)) % len2];
+        } else if (r == 15) for (auto& s : P.s[l]) s = lbx::Step();
+        else if (r > 100) P.len[l] = (uint8_t)(r - 100);
+        else return;
+        proc.commit(grid.editing);
+        grid.repaint();
+    });
+}
+
 void Main::resized() {
     const int X = 16, R = Editor::W - 16;
     // the header
-    play.setBounds(560, 14, 84, 38);
-    tempo.setBounds(654, 12, 104, 42);
-    brkSel.setBounds(770, 14, 250, 38);
-    meter = {1032, 12, 72, 42};
+    play.setBounds(760, 14, 84, 38);
+    tempo.setBounds(854, 12, 104, 42);
+    meter = {R - 72, 12, 72, 42};
     // the break
-    brk.setBounds(X, 70, R - X, 120);
+    brkSel.setBounds(X, 68, 330, 30);
+    barsSel.setBounds(X + 338, 68, 110, 30);
+    bpmSel.setBounds(X + 456, 68, 150, 30);
+    import.setBounds(X + 614, 68, 90, 30);
+    brk.setBounds(X, 104, R - X, 140);
     // the pattern
-    for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + SeqGrid::labelW + i * 96, 200, 92, 28};
-    clear.setBounds(R - 3 * 74 + 4, 200, 70, 28);
-    copy.setBounds(R - 2 * 74 + 4, 200, 70, 28);
-    paste.setBounds(R - 74 + 4, 200, 70, 28);
-    grid.setBounds(X, 236, R - X, 160);
+    for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
+    patName.setBounds(X + 80 + 16 * 36 + 4, 252, 150, 28);
+    pickSel.setBounds(X + 80 + 16 * 36 + 160, 252, 150, 28);
+    view.setBounds(R - 4 * 70 + 4, 252, 74, 28);
+    clear.setBounds(R - 3 * 66 + 4, 252, 62, 28);
+    copy.setBounds(R - 2 * 66 + 4, 252, 62, 28);
+    paste.setBounds(R - 66 + 4, 252, 62, 28);
+    grid.setBounds(X, 288, R - X, lbx::L_N * SeqGrid::laneH + SeqGrid::gap);
     // the live row
-    int px = X + SeqGrid::labelW;
-    for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 104, 406, 98, 40);
-    filter.setBounds(px + 5 * 104 + 70, 406, R - (px + 5 * 104 + 70), 40);
+    int py = 288 + lbx::L_N * SeqGrid::laneH + SeqGrid::gap + 8, px = X + SeqGrid::labelW;
+    for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 108, py, 102, 40);
+    filter.setBounds(px + 5 * 108 + 86, py, R - (px + 5 * 108 + 86), 40);
     // the panels
-    const int top = 458, kw = 560;
-    kickSel.setBounds(X + 70, top + 6, 220, 28);
-    typeSel.setBounds(X + 300, top + 6, 160, 28);
-    for (int i = 0; i < kickKnobs.size(); ++i) {
-        int row = i < 8 ? 0 : 1, col = i < 8 ? i : i - 8;
-        kickKnobs[i]->setBounds(X + 8 + col * 68, top + 42 + row * 96, 64, 92);
-    }
+    const int top = 566, kw = 640;
     kickName = {X, top, 70, 40};
+    kickSel.setBounds(X + 70, top + 6, 250, 28);
+    typeSel.setBounds(X + 330, top + 6, 170, 28);
+    for (int i = 0; i < kickKnobs.size(); ++i) {
+        int row = i / 9, col = i % 9;
+        kickKnobs[i]->setBounds(X + 8 + col * 69, top + 42 + row * 100, 66, 96);
+    }
     int dx = X + kw + 12;
     for (int d = 0; d < 3; ++d) {
-        drumName[d] = {dx + 6, top + 42 + d * 66, 64, 58};
-        for (int q = 0; q < 4; ++q) drumKnobs[d * 4 + q]->setBounds(dx + 72 + q * 52, top + 38 + d * 66, 50, 66);
+        drumName[d] = {dx + 6, top + 44 + d * 70, 70, 58};
+        for (int q = 0; q < 4; ++q) drumKnobs[d * 4 + q]->setBounds(dx + 78 + q * 54, top + 38 + d * 70, 52, 70);
     }
-    int mx = dx + 288;
+    int mx = dx + 312;
     for (int i = 0; i < mixKnobs.size(); ++i) {
         int row = i < 4 ? 0 : 1, col = i < 4 ? i : i - 4;
-        mixKnobs[i]->setBounds(mx + 6 + col * 58, top + 42 + row * 96, 56, 92);
+        mixKnobs[i]->setBounds(mx + 6 + col * 66, top + 42 + row * 100, 62, 96);
     }
 }
 
@@ -497,11 +870,17 @@ void Main::paint(Graphics& g) {
     g.setFont(th::font(34, 2));
     g.drawText("LOAF BREAKER", 76, 10, 260, 40, Justification::centredLeft, false);
     float tw = GlyphArrangement::getStringWidth(th::font(34, 2), "LOAF BREAKER");
-    g.setColour(th::lane[lbx::L_KICK]);
+    g.setColour(th::kick);
     g.drawText("X", 76 + (int)tw + 8, 10, 40, 40, Justification::centredLeft, false);
     g.setColour(th::dim);
     g.setFont(th::font(13, 1));
     g.drawText("KICKS  -  BREAKS  -  DRUMS", 78, 44, 300, 16, Justification::centredLeft, false);
+    // what just happened (an import), or the hint
+    bool fresh = status.isNotEmpty() && Time::getMillisecondCounter() - statusT < 5000;
+    g.setColour(fresh ? th::accent : th::dim);
+    g.setFont(th::font(14, 1));
+    g.drawText(fresh ? status : String("DROP A BREAK ANYWHERE  -  A SAMPLE ON KICK SNARE HAT CLAP"), 360, 14, 390, 38,
+               Justification::centredLeft, true);
     // the tempo
     auto tr = tempo.getBounds().toFloat();
     g.setColour(th::panel2);
@@ -510,49 +889,59 @@ void Main::paint(Graphics& g) {
     g.setColour(th::ink);
     g.setFont(th::font(24, 2));
     g.drawText(String(proc.engine.tempoNow.load(), 1), tr.withTrimmedBottom(12), Justification::centred, false);
-    g.setColour(sync ? th::lane[3] : th::dim);
+    g.setColour(sync ? th::hat : th::dim);
     g.setFont(th::font(11, 1));
     g.drawText(sync ? "HOST SYNC" : "BPM  (DRAG)", tr.withTrimmedTop(28), Justification::centred, false);
     // the meter
     for (int c = 0; c < 2; ++c) {
-        auto m = Rectangle<float>((float)meter.getX() + c * 14, (float)meter.getY(), 10, (float)meter.getHeight());
+        auto m = Rectangle<float>((float)meter.getX() + (float)c * 14, (float)meter.getY(), 10, (float)meter.getHeight());
         g.setColour(th::panel2);
         g.fillRoundedRectangle(m, 2);
         float v = c ? proc.engine.peakR.load() : proc.engine.peakL.load();
         float hgt = jlimit(0.0f, 1.0f, (Decibels::gainToDecibels(v, -60.0f) + 60.0f) / 60.0f) * m.getHeight();
-        g.setColour(v > 0.97f ? th::lane[1] : th::accent);
+        g.setColour(v > 0.97f ? th::kick : th::accent);
         g.fillRect(m.withTop(m.getBottom() - hgt));
     }
     g.setColour(th::dim);
     g.setFont(th::font(11, 1));
     g.drawText("OUT", meter.getX() + 30, meter.getY(), 40, meter.getHeight(), Justification::centredLeft, false);
+    // the break's line
+    if (auto* b = proc.breakAt(proc.breakIndex())) {
+        g.setColour(th::dim);
+        g.setFont(th::font(13, 1));
+        g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
+                       "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
+                   import.getRight() + 14, 68, Editor::W - 16 - import.getRight() - 14, 30, Justification::centredLeft, true);
+    }
     // the patterns
     g.setColour(th::dim);
     g.setFont(th::font(13, 2));
-    g.drawText("PATTERN", 16, 200, SeqGrid::labelW - 8, 28, Justification::centredLeft, false);
+    g.drawText("PATTERN", 16, 252, 70, 28, Justification::centredLeft, false);
     int playing = proc.engine.patternNow.load(), asked = proc.engine.nextPattern.load();
+    bool running = proc.engine.patStep.load() >= 0;
     for (int i = 0; i < lbx::kPatterns; ++i) {
         auto r = tabs[i].toFloat();
         bool ed = i == grid.editing;
         g.setColour(ed ? th::accent : th::panel2);
         g.fillRoundedRectangle(r, 4);
-        if (i == playing && (proc.engine.stepNow.load() >= 0)) { g.setColour(th::lane[3]); g.fillRect(r.getX() + 4, r.getBottom() - 4, r.getWidth() - 8, 2.0f); }
-        if (i == asked && (Time::getMillisecondCounter() / 200) % 2) { g.setColour(th::lane[2]); g.drawRoundedRectangle(r, 4, 2); }
+        if (i == playing && running) { g.setColour(th::hat); g.fillRect(r.getX() + 4, r.getBottom() - 4, r.getWidth() - 8, 2.0f); }
+        if (i == asked && (Time::getMillisecondCounter() / 200) % 2) { g.setColour(th::snare); g.drawRoundedRectangle(r, 4, 2); }
         g.setColour(ed ? th::bg : th::ink);
-        g.setFont(th::font(14, 2));
-        g.drawText(String(i + 1) + "  " + lbx::patternNames()[i], r, Justification::centred, false);
+        g.setFont(th::font(15, 2));
+        g.drawText(String(i + 1), r, Justification::centred, false);
     }
     // the live row
+    int py = pads[0]->getY();
     g.setColour(th::dim);
     g.setFont(th::font(13, 2));
-    g.drawText("LIVE", 16, 406, SeqGrid::labelW - 8, 40, Justification::centredLeft, false);
+    g.drawText("LIVE", 16, py, 80, 40, Justification::centredLeft, false);
     auto fr = filter.getBounds();
-    g.drawText("BREAK FILTER", fr.getX() - 66, fr.getY(), 64, 40, Justification::centredLeft, false);
+    g.drawText("BREAK FILTER", fr.getX() - 84, fr.getY(), 82, 40, Justification::centredLeft, false);
     g.setFont(th::font(11, 1));
     g.drawText("LOW PASS", fr.getX(), fr.getBottom() - 6, 80, 12, Justification::centredLeft, false);
     g.drawText("HIGH PASS", fr.getRight() - 80, fr.getBottom() - 6, 80, 12, Justification::centredRight, false);
     // the panels
-    const int top = 458, X = 16, kw = 560;
+    const int top = 566, X = 16, kw = 640;
     auto panelAt = [&](Rectangle<int> r, const char* t, Colour c) {
         g.setColour(th::panel);
         g.fillRoundedRectangle(r.toFloat(), 6);
@@ -562,19 +951,30 @@ void Main::paint(Graphics& g) {
         g.setFont(th::font(20, 2));
         g.drawText(t, r.getX() + 12, r.getY() + 4, 120, 32, Justification::centredLeft, false);
     };
-    panelAt({X, top, kw, 248}, "KICK", th::lane[1]);
-    panelAt({X + kw + 12, top, 276, 248}, "DRUMS", th::lane[2]);
-    panelAt({X + kw + 300, top, Editor::W - 16 - (X + kw + 300), 248}, "MIX", th::accent);
+    panelAt({X, top, kw, 250}, "KICK", th::kick);
+    panelAt({X + kw + 12, top, 300, 250}, "DRUMS", th::snare);
+    panelAt({X + kw + 324, top, Editor::W - 16 - (X + kw + 324), 250}, "MIX", th::accent);
     g.setColour(th::line);
-    g.fillRect(X + 8, top + 137, kw - 16, 1);
+    g.fillRect(X + 8, top + 140, kw - 16, 1);
+    if (auto* s = proc.sampleAt(0)) {
+        g.setColour(th::dim);
+        g.setFont(th::font(12, 1));
+        g.drawText("SAMPLE: " + String(s->name), X + 510, top + 6, kw - 520, 28, Justification::centredLeft, true);
+    }
     static const char* DN[3] = {"SNARE", "HAT", "CLAP"};
+    const Colour dc[3] = {th::snare, th::hat, th::clap};
     for (int d = 0; d < 3; ++d) {
-        g.setColour(th::lane[2 + d]);
+        g.setColour(dc[d]);
         g.setFont(th::font(16, 2));
-        g.drawText(DN[d], drumName[d].withTrimmedBottom(16), Justification::centredLeft, false);
+        g.drawText(DN[d], drumName[d].withTrimmedBottom(20), Justification::centredLeft, false);
         g.setColour(th::dim);
         g.setFont(th::font(11, 1));
-        g.drawText("CLICK: HEAR", drumName[d].withTrimmedTop(30), Justification::centredLeft, false);
+        auto* s = proc.sampleAt(d + 1);
+        g.drawText(s ? "SMP " + String(s->name) : String("SYNTH"), drumName[d].withTrimmedTop(24).withHeight(14), Justification::centredLeft, true);
+    }
+    if (dragging) {
+        g.setColour(th::accent);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(3), 8, 3);
     }
 }
 
@@ -583,6 +983,7 @@ void Main::mouseDown(const MouseEvent& e) {
         if (tabs[i].contains(e.getPosition())) {
             grid.editing = i;
             proc.engine.nextPattern.store(i);
+            patName.setText(proc.model[i].name, dontSendNotification);
             grid.repaint(); repaint();
             return;
         }
@@ -591,16 +992,46 @@ void Main::mouseDown(const MouseEvent& e) {
     if (kickName.contains(e.getPosition())) proc.engine.audition.store(0);
 }
 
+bool Main::isInterestedInFileDrag(const StringArray& files) {
+    for (auto& f : files) if (Processor::canImport(f)) return true;
+    return false;
+}
+
+void Main::filesDropped(const StringArray& files, int x, int y) {
+    dragging = false;
+    // on a drum's name (the pattern's or the panel's): its sample; anywhere else: breaks
+    int lane = -1;
+    auto gp = Point<int>(x, y) - grid.getPosition();
+    if (grid.getLocalBounds().contains(gp) && grid.inLabel((float)gp.x)) {
+        int l = grid.laneAt((float)gp.y);
+        if (l >= lbx::L_KICK) lane = l - lbx::L_KICK;
+    }
+    for (int d = 0; d < 3; ++d) if (drumName[d].expanded(4).contains(x, y)) lane = d + 1;
+    if (kickName.expanded(4).contains(x, y)) lane = 0;
+    for (auto& path : files) {
+        if (!Processor::canImport(path)) continue;
+        File f(path);
+        String err = lane >= 0 ? proc.importSample(lane, f) : proc.importBreak(f);
+        say(err.isNotEmpty() ? err + ": " + f.getFileName()
+            : lane >= 0 ? String(LANE[lbx::L_KICK + lane]) + ": " + f.getFileName() : "BREAK IMPORTED: " + f.getFileName());
+        if (lane >= 0) break;
+    }
+    repaint();
+}
+
 void Main::timerCallback() {
     brk.repaint();
     grid.repaint();
     repaint(tempo.getBounds());
     repaint(meter.expanded(2));
-    for (auto& t : tabs) repaint(t.expanded(2));
+    repaint(Rectangle<int>(16, 250, 80 + 16 * 36, 32));
+    repaint(Rectangle<int>(360, 10, 390, 46));
     for (auto* p : pads) p->repaint();
     play.repaint();
-    typeSel.repaint();
-    brkSel.repaint();
+    for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel}) s->repaint();
+    view.setButtonText(grid.view ? "STEPS 33-64" : "STEPS 1-32");
+    String nm(proc.model[grid.editing].name);
+    if (!patName.isBeingEdited() && patName.getText() != nm) patName.setText(nm, dontSendNotification);
 }
 
 Editor::Editor(Processor& p) : AudioProcessorEditor(p), main(p) {

@@ -3,6 +3,7 @@
 // eight patterns to play over at once.
 #pragma once
 #include "Engine.h"
+#include <cstdio>
 
 namespace lbx {
 
@@ -24,48 +25,70 @@ inline const KickPreset* kickPresets(int& n) {
     return K;
 }
 
-// a pattern from five strings of 32: BREAK ('.' its own slice, '-' hold, '_' rest, 'a'..'z' 'A'..'F' slices 1..32),
-// then KICK SNARE HAT CLAP ('.' off, 'x' on, 'X' accent; the HAT 'o' open)
-inline void patternFrom(Pattern& p, const char* b, const char* k, const char* sn, const char* h, const char* c) {
-    p.clear();
-    for (int i = 0; i < kSteps; ++i) {
-        char x = b[i];
-        uint8_t v = x == '-' ? (uint8_t)BK_HOLD : x == '_' ? (uint8_t)BK_REST : x >= 'a' && x <= 'z' ? (uint8_t)(BK_SLICE0 + x - 'a')
-                  : x >= 'A' && x <= 'F' ? (uint8_t)(BK_SLICE0 + 26 + x - 'A') : (uint8_t)BK_LOOP;
-        p.set(L_BREAK, i, v);
-        auto d = [](char y) -> uint8_t { return y == 'x' ? 1 : y == 'X' ? 2 : y == 'o' ? 2 : 0; };
-        p.set(L_KICK, i, d(k[i])); p.set(L_SNARE, i, d(sn[i])); p.set(L_CLAP, i, d(c[i]));
-        p.set(L_HAT, i, h[i] == 'x' ? 1 : h[i] == 'o' ? 2 : h[i] == 'X' ? 3 : 0);
+// a lane from a string, its length the string's:
+//   BREAK  '.' its own slice, '-' hold, '_' rest, 'a'..'z' 'A'..'Z' slices 1..52
+//   B.FX   '.' none, 'R' REV, 'T' TAPE, '+' OCT+, '-' OCT-, 'C' CUT, '^' RISE, 'v' DIVE
+//   others '.' off, 'x' on, 'X' accent, 'o' the HAT open, '2' '3' '4' '6' '8' a ratchet, 'r' reversed
+inline void lane(Pattern& p, int l, const char* str) {
+    int n = 0;
+    for (; str[n] && n < kMaxSteps; ++n) {
+        char c = str[n];
+        Step& s = p.s[l][n];
+        s = Step();
+        if (l == L_BREAK) {
+            s.v = c == '-' ? BK_HOLD : c == '_' ? BK_REST : c >= 'a' && c <= 'z' ? (uint8_t)(BK_SLICE0 + c - 'a')
+                : c >= 'A' && c <= 'Z' ? (uint8_t)(BK_SLICE0 + 26 + c - 'A') : BK_LOOP;
+        } else if (l == L_BFX) {
+            const char* F = ".RT+-C^v";
+            for (int f = 1; f < BFX_N; ++f) if (F[f] == c) s.v = (uint8_t)f;
+        } else if (c != '.') {
+            s.v = 1;
+            if (c == 'X') s.vel = 127;
+            if (c == 'o') s.flags |= SF_OPEN;
+            if (c == 'r') s.flags |= SF_REV;
+            if (c >= '2' && c <= '8') { s.rat = (uint8_t)(c - '0'); s.vel = 90; }
+        }
     }
+    p.len[l] = (uint8_t)std::max(1, n);
 }
 
-inline const char* const* patternNames() {
-    static const char* const N[kPatterns] = {"LOOP", "GABBER", "TERROR", "HALFTIME", "CHOP", "ROLLER", "BUILD", "EMPTY"};
-    return N;
-}
+struct PatSpec { const char* name; const char *brk, *bk, *bs, *bh, *bfx, *kick, *snare, *hat, *clap; };
 
 inline void defaultPatterns(Pattern* P) {
-    const char* none = "................................";
-    // 1 the break as it is, a kick on every beat
-    patternFrom(P[0], "................................", "x...x...x...x...x...x...x...x...", none, none, none);
-    // 2 gabber: four on the floor, the off-beat hat
-    patternFrom(P[1], "................................", "X...x...x...x...X...x...x...x...", none,
-                "..x...x...x...x...x...x...x...x.", "....x.......x.......x.......x...");
-    // 3 terror: the kick doubled, the break chopped
-    patternFrom(P[2], "....mm..abcd....efgh..ij....abcd", "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", none, none,
-                "....x.......x.......x.......x...");
-    // 4 halftime: a kick on 1 and the 3rd beat's &, snare on 3
-    patternFrom(P[3], "................................", "X.........x.....X.........x.....", "........X...............X.......",
-                "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", none);
-    // 5 chop: the slices out of order, rests
-    patternFrom(P[4], "aeccaecc_ige-kmaeccaeccigekm_omq", "x.....x...x.....x.....x...x.....", none, "..x...x...x...x...x...x...x...xo", none);
-    // 6 roller: the break with a running hat
-    patternFrom(P[5], "................................", "x..x..x...x..x..x..x..x...x..x..", "....X.......X.......X.......X...",
-                "xxXxxxXxxxXxxxXxxxXxxxXxxxXxxxXo", none);
-    // 7 build: the snare rolling up
-    patternFrom(P[6], "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "x...x...x...x...x...x...x...xxxx", "x...x...x.x.x.x.xxxxxxxxXXXXXXXX", none, none);
-    // 8 empty
-    patternFrom(P[7], "________________________________", none, none, none, none);
+    const char* e = "................................";   // 32 steps of nothing
+    const char* loop = "................................";
+    const char* hold = "--------------------------------";
+    static const PatSpec S[kPatterns] = {
+        {"LOOP", loop, e, e, e, e, "x...x...x...x...x...x...x...x...", e, e, e},
+        {"GABBER", loop, e, e, e, e, "X...x...x...x...X...x...x...x...", e, "..x...x...x...x...x...x...x...x.", "....x.......x.......x.......x..."},
+        {"TERROR", "....mm..abcd....efgh..ij....abcd", e, e, e, e, "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", e, e, "....x.......x.......x.......x..."},
+        {"HALFTIME", loop, e, e, e, e, "X.........x.....X.........x.....", "........X...............X.......", "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", e},
+        {"CHOP", "aeccaecc_ige-kmaeccaeccigekm_omq", e, e, e, e, "x.....x...x.....x.....x...x.....", e, "..x...x...x...x...x...x...x...xo", e},
+        {"ROLLER", loop, e, e, e, e, "x..x..x...x..x..x..x..x...x..x..", "....X.......X.......X.......X...", "xxXxxxXxxxXxxxXxxxXxxxXxxxXxxxXo", e},
+        {"BUILD", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", e, e, e, "................^^^^^^^^^^^^^^^^", "x...x...x...x...x...x...x...4444", "x...x...x.x.x.x.xxxx2222444488XX", e, e},
+        {"AMEN SEQ", hold, "x.....x...x.....x.x.......x.....", "....x.......x.......x..2....x...", "..x...x.x...x.x...x...x.x...x.x.", e, "x...x...x...x...x...x...x...x...", e, e, e},
+        {"JUNGLE", hold, "x.........x.......x.......x.....", "....x..2....x.x.....x..2....x..x", "x.x.x.xxx.x.x.x.x.x.x.xxx.x.x.x.", e, "x.........x.......x.........x...", e, e, e},
+        {"BREAKCORE", "a.cd.fghaacdefgh.jklmnopqqqqQRST", e, "............x...........4.....8.", e, "...R....T.......C.C.....+..-...v", "x.x.xx.xx.x.x.xxx.x.xx.xx.x.x.x4", e, e, "....x.......x.......x.......x..."},
+        {"STUTTER", "a2..e...a...m.4.a...e...a6..m8..", e, e, e, e, "x...x...x...x...x...x...x...x...", e, e, e},
+        {"POLY", loop, e, "....x", "x.x", e, "x..x..x.", e, "..x.", "......x"},
+        {"EMPTY 1", loop, e, e, e, e, e, e, e, e},
+        {"EMPTY 2", loop, e, e, e, e, e, e, e, e},
+        {"EMPTY 3", loop, e, e, e, e, e, e, e, e},
+        {"EMPTY 4", loop, e, e, e, e, e, e, e, e},
+    };
+    for (int i = 0; i < kPatterns; ++i) {
+        Pattern& p = P[i];
+        p.clear();
+        std::snprintf(p.name, sizeof p.name, "%s", S[i].name);
+        const char* L[L_N] = {S[i].brk, S[i].bk, S[i].bs, S[i].bh, S[i].bfx, S[i].kick, S[i].snare, S[i].hat, S[i].clap};
+        for (int l = 0; l < L_N; ++l) lane(p, l, L[l]);
+    }
+    // STUTTER: its digits are ratchets on BREAK's slices (the BREAK lane reads only letters)
+    {
+        Pattern& p = P[10];
+        const char* st = S[10].brk;
+        for (int k = 0; k < 32; ++k) if (st[k] >= '2' && st[k] <= '8') { p.s[L_BREAK][k].v = BK_SLICE0; p.s[L_BREAK][k].rat = (uint8_t)(st[k] - '0'); }
+    }
 }
 
 }  // namespace lbx

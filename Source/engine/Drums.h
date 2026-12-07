@@ -2,7 +2,7 @@
 // square oscillators through a bandpass and a highpass (closed or open), CLAP noise bursts then a tail. Each a voice of
 // its own; a new hit takes over the last with a 2 ms fade.
 #pragma once
-#include "Dsp.h"
+#include "Sample.h"
 
 namespace lbx {
 
@@ -19,9 +19,13 @@ class Drum {
 public:
     explicit Drum(DrumKind k = DK_SNARE) : kind(k) {}
     void setKind(DrumKind k) { kind = k; }
-    void prepare(float sampleRate) { fs = sampleRate; on = false; setParams(p); }
+    void prepare(float sampleRate) { fs = sampleRate; on = false; shot.prepare(fs); setParams(p); }
+    // an imported sample plays instead of the synthesis (nullptr: the synthesis again)
+    void setSample(const SampleData* s) { smp = s; }
+    const SampleData* sample() const { return smp; }
     void setParams(const DrumParams& np) {
         p = np;
+        shot.set(p.tune + pOff, openHat ? std::min(1.0f, p.decay + 0.35f) : p.decay, p.tone);
         float tm = semis(p.tune);
         if (kind == DK_SNARE) {
             nHp.highpass(fs, 1200.0f + 3000.0f * p.tone, 0.7f);
@@ -34,14 +38,21 @@ public:
             nHp.highpass(fs, 500.0f, 0.7f);
         }
     }
-    void trigger(float velocity = 1.0f, bool open = false) {
+    void trigger(float velocity = 1.0f, bool open = false, float pitchSemis = 0.0f) {
+        pOff = pitchSemis;
+        if (smp) { openHat = open; shot.set(p.tune + pOff, open ? std::min(1.0f, p.decay + 0.35f) : p.decay, p.tone); shot.trigger(smp, velocity * p.level); return; }
         carry = yLast; carryK = 1.0f;
         on = true; t = 0; vel = velocity; openHat = open;
         ph1 = ph2 = 0;
         for (float& x : hp) x = 0;
     }
-    void render(float* out, int n) {
-        for (int i = 0; i < n; ++i) out[i] += tick();
+    // adds into l, r
+    void render(float* l, float* r, int n) {
+        for (int i = 0; i < n; ++i) {
+            float y = tick();
+            l[i] += y; r[i] += y;
+            if (shot.active()) shot.tick(l[i], r[i]);
+        }
     }
 
 private:
@@ -56,7 +67,7 @@ private:
         if (!on) return yLast = c;
         float ts = t / fs;
         t += 1;
-        float tm = semis(p.tune), y = 0;
+        float tm = semis(p.tune + pOff), y = 0;
         if (kind == DK_SNARE) {
             float d = 0.06f + 0.30f * p.decay;
             float f1 = 180.0f * tm * (1.0f + 0.5f * std::exp(-ts / 0.004f)), f2 = 330.0f * tm;
@@ -100,10 +111,12 @@ private:
     DrumKind kind;
     DrumParams p;
     float fs = 44100, t = 0, vel = 1, ph1 = 0, ph2 = 0, yLast = 0, carry = 0, carryK = 0;
-    float hp[6] = {};
+    float hp[6] = {}, pOff = 0;
     bool on = false, openHat = false;
     Rng rng;
     Biquad nHp, nLp, nBp;
+    OneShot shot;
+    const SampleData* smp = nullptr;
 };
 
 }  // namespace lbx
