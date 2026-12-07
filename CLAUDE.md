@@ -242,4 +242,6 @@ every knob here is a parameter.
   first tests did), 100 Hz - 16 kHz (above, the decimation filter's band; below, the DC blocker). 8x was tried at first: no better than 4x for a sine. Since 7 Dec 2026 the kick
   runs at 8x (Kick::OS): SCREAM, SYNTH (a saw into the distortion), CLIP were -76, -66, -84 dB at 4x, all -79 to -91 at
   8x; the engine with everything on ~15 % of a core.
-- CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION). Give FLEXOR the download link.
+- CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION; `git push origin main:release`, only
+  when FLEXOR says so). docs/CHANGELOG.md, in French, is the release's notes: a section a version, written before it goes
+  (0.1.0 the first, 7 Dec 2026); bump VERSION after a release. Give FLEXOR the download link.

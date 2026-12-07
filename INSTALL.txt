@@ -1,7 +1,18 @@
-LOAF BREAKER X (Windows)
+LOAF BREAKER X (VST-X) - Windows
 
 VST3 : copie le dossier "LOAF BREAKER X.vst3" dans C:\Program Files\Common Files\VST3\
        puis relance l'analyse des plugins dans ton DAW (Ableton : Préférences > Plug-ins > Rescan).
-Standalone : lance "LOAF BREAKER X.exe" (Options > Audio/MIDI Settings pour la carte son).
+Standalone : lance "LOAF BREAKER X.exe" (Options > Audio/MIDI Settings pour la carte son et le MIDI).
 
-Tout est dans le plugin : les breaks, les kicks, les drums. Il ne parle pas au FM-1.
+Tout est dans le plugin : les breaks, les kicks, les drums. Il n'a pas besoin du FM-1.
+
+Le FM-1 comme contrôleur (le bouton FM-1 en haut de la fenêtre) :
+  le FM-1 en USB, VST-X lui parle sur le canal 16 (le mode CONTROLLER du firmware).
+  Ableton : une piste MIDI "MIDI From: FM-1" vers VST-X (Monitor: In), et une autre piste MIDI
+            "MIDI From: VST-X" vers "MIDI To: FM-1".
+  FL Studio : dans le plugin, l'onglet des réglages : MIDI output port, et le FM-1 en entrée MIDI.
+  Standalone : Options > Audio/MIDI Settings : le FM-1 en entrée et en sortie MIDI.
+  Le bouton passe de "FM-1 ..." à "FM-1 ON" quand le FM-1 répond. PLAY, les touches blanches (les slices),
+  les touches noires et REC (les touches noires de VST-X), SEL + une touche blanche (un pattern), OCT- / OCT+,
+  ENV (BUILD), SEQ (SHRED), SELECT (le tempo), ALGORITHM (le break), PRESETS (le kick), K1 le filtre du break,
+  K2 le DUCK, K3 le DRIVE, K4 le DISTO, MASTER le master. Éteint ou VST-X fermé : le FM-1 redevient lui-même.

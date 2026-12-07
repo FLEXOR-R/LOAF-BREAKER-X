@@ -100,7 +100,7 @@ jobs:
         run: |
           gh release view "lbx-v$VERSION" > /dev/null 2>&1 && gh release upload "lbx-v$VERSION" "$PKG.zip" --clobber || \
             gh release create "lbx-v$VERSION" "$PKG.zip" --latest --target "$GITHUB_SHA" \
-              --title "LOAF BREAKER X $VERSION" --notes "LOAF BREAKER X $VERSION (Windows: VST3 and Standalone; Mac: VST3, AU and Standalone)."
+              --title "LOAF BREAKER X $VERSION" --notes-file docs/CHANGELOG.md
 
   mac:
     needs: [linux, windows]
@@ -145,4 +145,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           T=lbx-test; [ "$GITHUB_REF_NAME" = release ] && T="lbx-v$(cat VERSION)"
-          gh release upload "$T" "$PKG.zip" --clobber || true
+          if [ "$GITHUB_REF_NAME" = release ]; then   # (here before Windows: the release made here, Windows adds to it)
+            gh release upload "$T" "$PKG.zip" --clobber || \
+              gh release create "$T" "$PKG.zip" --latest --target "$GITHUB_SHA" --title "LOAF BREAKER X $(cat VERSION)" --notes-file docs/CHANGELOG.md || \
+              gh release upload "$T" "$PKG.zip" --clobber
+          else
+            gh release upload "$T" "$PKG.zip" --clobber || true
+          fi
