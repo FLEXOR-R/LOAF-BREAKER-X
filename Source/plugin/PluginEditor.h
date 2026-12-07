@@ -107,6 +107,9 @@ public:
     bool toggle = false;
     std::function<void(bool)> changed;
     std::function<bool()> lit;
+    std::function<bool()> latched;   // a black key latched: a mark in its corner
+    std::function<void()> menu;      // a right click (a black key: its function, LATCH)
+    int small = 16;                  // the name's size
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -165,6 +168,8 @@ private:
     void chooseFile(std::function<void(const juce::File&)> then);
     void presetMenu();
     void laneMenu(int lane);
+    void padMenu(int i);
+    void padLook();   // each black key's name and colour, from its function
     Processor& proc;
     Look look;
     juce::Image face;

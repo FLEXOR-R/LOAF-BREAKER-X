@@ -622,10 +622,17 @@ void Pad::paint(Graphics& g) {
     g.setColour(on ? col : th::line);
     g.drawRoundedRectangle(r, 5, 1.5f);
     g.setColour(on ? th::bg : th::ink);
-    g.setFont(th::font(16, 2));
+    g.setFont(th::font((float)small, 2));
     g.drawText(name, getLocalBounds(), Justification::centred, false);
+    if (latched && latched()) {   // a small triangle: the key latches
+        Path t;
+        t.addTriangle(r.getRight() - 9, r.getY() + 2, r.getRight() - 2, r.getY() + 2, r.getRight() - 2, r.getY() + 9);
+        g.setColour(on ? th::bg : col);
+        g.fillPath(t);
+    }
 }
-void Pad::mouseDown(const MouseEvent&) {
+void Pad::mouseDown(const MouseEvent& e) {
+    if (e.mods.isPopupMenu()) { if (menu) menu(); return; }
     if (toggle) { if (changed) changed(!(lit && lit())); }
     else { down = true; if (changed) changed(true); }
     repaint();
@@ -817,26 +824,20 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
                      {"m_kick", "KICK", false}, {"m_drums", "DRUMS", false}, {"master", "MASTER", false}};
     for (auto& k : mix) addAndMakeVisible(mixKnobs.add(new Knob(p, k.id, k.name, th::accent, k.bip)));
 
-    // the live pads
-    struct PD { const char* name; int roll; };
-    const PD rolls[] = {{"ROLL 1/8", 1}, {"ROLL 1/16", 2}, {"ROLL 1/32", 3}};
-    for (auto& r : rolls) {
+    // the black keys: each a function (right click), held or latched; MIDI notes 16-27 play them too
+    for (int i = 0; i < Processor::kPads; ++i) {
         auto* pd = pads.add(new Pad());
-        pd->name = r.name; pd->col = th::accent;
-        int v = r.roll;
-        pd->changed = [this, v](bool on) { if (on) proc.engine.roll.store(v); else if (proc.engine.roll.load() == v) proc.engine.roll.store(0); };
+        pd->small = 15;
+        pd->changed = [this, i](bool on) { proc.padSet(i, on); };
+        pd->lit = [this, i] {
+            int f = proc.padFn[i].load();
+            return f != lbx::PF_NONE && (proc.padIsOn(i) || (proc.engine.liveNow.load() & lbx::pfBit(f)) != 0);
+        };
+        pd->latched = [this, i] { return proc.padLatch[i]; };
+        pd->menu = [this, i] { padMenu(i); };
         addAndMakeVisible(pd);
     }
-    auto* kk = pads.add(new Pad());
-    kk->name = "KILL KICK"; kk->toggle = true; kk->col = th::kick;
-    kk->lit = [this] { return proc.engine.killKick.load(); };
-    kk->changed = [this](bool on) { proc.engine.killKick.store(on); };
-    addAndMakeVisible(kk);
-    auto* kb = pads.add(new Pad());
-    kb->name = "KILL BREAK"; kb->toggle = true; kb->col = th::kick;
-    kb->lit = [this] { return proc.engine.killBreak.load(); };
-    kb->changed = [this](bool on) { proc.engine.killBreak.store(on); };
-    addAndMakeVisible(kb);
+    padLook();
 
     filter.setSliderStyle(Slider::LinearHorizontal);
     filter.setTextBoxStyle(Slider::NoTextBox, false, 0, 0);
@@ -961,6 +962,47 @@ void Main::presetMenu() {
     });
 }
 
+static Colour padCol(int f) {
+    switch (f) {
+        case lbx::PF_R8: case lbx::PF_R16: case lbx::PF_R32: return th::accent;
+        case lbx::PF_KIL: case lbx::PF_X2: case lbx::PF_X4: case lbx::PF_TRI: return th::kick;
+        case lbx::PF_BMX: return th::snare;
+        case lbx::PF_NONE: return th::dim;
+        default: return th::hat;
+    }
+}
+
+void Main::padLook() {
+    for (int i = 0; i < pads.size(); ++i) {
+        int f = proc.padFn[i].load();
+        pads[i]->name = lbx::padShort(f);
+        pads[i]->col = padCol(f);
+        pads[i]->repaint();
+    }
+}
+
+void Main::padMenu(int i) {
+    PopupMenu m;
+    int fn = proc.padFn[i].load();
+    m.addSectionHeader("KEY " + String(i + 1) + " (MIDI NOTE " + String(16 + i) + ")");
+    auto group = [&](const char* name, std::initializer_list<int> fs) {
+        m.addSectionHeader(name);
+        for (int f : fs) m.addItem(1 + f, String(lbx::padShort(f)) + "   " + lbx::padLong(f), true, f == fn);
+    };
+    group("ROLLS", {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32});
+    group("THE BREAK", {lbx::PF_REV, lbx::PF_HLF, lbx::PF_FRZ, lbx::PF_GAT, lbx::PF_VNL, lbx::PF_DUB, lbx::PF_RND, lbx::PF_KBR, lbx::PF_BMX});
+    group("THE KICK", {lbx::PF_KIL, lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI});
+    m.addSeparator();
+    m.addItem(1 + lbx::PF_NONE, "NOTHING", true, fn == lbx::PF_NONE);
+    m.addItem(1000, "LATCH (a press on, a press off)", true, proc.padLatch[i]);
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(pads[i]), [this, i](int r) {
+        if (r == 1000) proc.setPadLatch(i, !proc.padLatch[i]);
+        else if (r >= 1 && r <= lbx::PF_N) { proc.setPadFn(i, r - 1); say("KEY " + String(i + 1) + ": " + lbx::padLong(r - 1)); }
+        else return;
+        pads[i]->repaint();
+    });
+}
+
 void Main::laneMenu(int l) {
     PopupMenu m, len;
     bool drum = l >= lbx::L_KICK;
@@ -1035,8 +1077,9 @@ void Main::resized() {
     grid.setBounds(X, 288, R - X, lbx::L_N * SeqGrid::laneH + SeqGrid::gap);
     // the live row
     int py = 288 + lbx::L_N * SeqGrid::laneH + SeqGrid::gap + 8, px = X + SeqGrid::labelW;
-    for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 108, py, 102, 40);
-    filter.setBounds(px + 5 * 108 + 86, py, R - (px + 5 * 108 + 86) - 76, 40);
+    for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 62, py, 58, 40);
+    int fx0 = px + pads.size() * 62 + 90;
+    filter.setBounds(fx0, py, R - fx0 - 76, 40);
     chips[8]->setBounds(R - 68, py + 6, 68, 28);
     // the panels
     const int top = 566, kw = 640;
@@ -1157,7 +1200,10 @@ void Main::paint(Graphics& g) {
     int py = pads[0]->getY();
     g.setColour(th::dim);
     g.setFont(th::font(13, 2));
-    g.drawText("LIVE", 16, py, 80, 40, Justification::centredLeft, false);
+    g.drawText("BLACK KEYS", 16, py, 140, 22, Justification::bottomLeft, false);
+    g.setFont(th::font(11, 1));
+    g.drawText("RIGHT CLICK: ITS JOB", 16, py + 22, 140, 16, Justification::topLeft, false);
+    g.setFont(th::font(13, 2));
     auto fr = filter.getBounds();
     g.drawText("BREAK FILTER", fr.getX() - 84, fr.getY(), 82, 40, Justification::centredLeft, false);
     g.setFont(th::font(11, 1));
@@ -1279,7 +1325,7 @@ void Main::timerCallback() {
     repaint(loudBox.expanded(2));
     repaint(Rectangle<int>(16, 250, 80 + 16 * 36, 32));
     repaint(Rectangle<int>(360, 10, 270, 46));
-    for (auto* p : pads) p->repaint();
+    padLook();
     for (auto* c : chips) c->repaint();
     play.repaint();
     keep.repaint();

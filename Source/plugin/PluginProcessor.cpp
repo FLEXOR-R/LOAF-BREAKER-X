@@ -134,6 +134,9 @@ Processor::Processor()
         addBreak(std::move(b));
     }
     publishBreaks();
+    static const int PD[kPads] = {lbx::PF_R8, lbx::PF_R16, lbx::PF_R32, lbx::PF_DUB, lbx::PF_REV, lbx::PF_FRZ, lbx::PF_GAT,
+                                  lbx::PF_X2, lbx::PF_X4, lbx::PF_TRI, lbx::PF_KIL, lbx::PF_KBR};
+    for (int i = 0; i < kPads; ++i) { padFn[i].store((uint8_t)PD[i]); padLatch[i] = i >= 7; }   // X2 X4 TRI KIL KBR latch, as the FM-1's
     lbx::defaultPatterns(model);
     for (int i = 0; i < lbx::kPatterns; ++i) commit(i);
     auto g = [&](const char* id) { return params.getRawParameterValue(id); };
@@ -313,10 +316,26 @@ void Processor::onMidi(const MidiMessage& msg, const lbx::Transport& tr, int daw
         else if (note >= 48) {
             if (dawMode == 2) engine.playSlice(note - 48, vel);
             else engine.heldSlice.store(note - 48);
-        }
+        } else if (note >= 16 && note < 16 + kPads) { padMidi |= 1u << (note - 16); engine.liveMidi.store(padMask(padMidi)); }
     } else if (msg.isNoteOff()) {
+        if (note >= 16 && note < 16 + kPads) { padMidi &= ~(1u << (note - 16)); engine.liveMidi.store(padMask(padMidi)); }
         if (note >= 48 && dawMode != 2 && engine.heldSlice.load() == note - 48) engine.heldSlice.store(-1);
     }
+}
+
+// ---- the black keys ----
+
+uint32_t Processor::padMask(uint32_t on) const {
+    uint32_t m = 0;
+    for (int i = 0; i < kPads; ++i)
+        if ((on >> i) & 1u) m |= lbx::pfBit(padFn[i].load());
+    return m & ~lbx::pfBit(lbx::PF_NONE);
+}
+void Processor::padSet(int i, bool on) {
+    if (i < 0 || i >= kPads) return;
+    if (padLatch[i]) { if (on) padUi ^= 1u << i; }   // latched: each press on, then off
+    else padUi = on ? padUi | 1u << i : padUi & ~(1u << i);
+    engine.liveUi.store(padMask(padUi));
 }
 
 // ---- the pattern as a MIDI clip; presets as files ----
@@ -549,6 +568,13 @@ void Processor::getStateInformation(MemoryBlock& dest) {
     // which break is picked: by its name too (the user's come after the built-in ones, in the same order)
     if (auto* sel = breakAt(breakIndex())) brks.setProperty("selected", String(sel->name), nullptr);
     st.appendChild(brks, nullptr);
+    ValueTree pads("PADS");
+    String pf, pl;
+    for (int i = 0; i < kPads; ++i) { pf << (int)padFn[i].load() << (i + 1 < kPads ? "," : ""); pl << (padLatch[i] ? "1" : "0"); }
+    pads.setProperty("fn", pf, nullptr);
+    pads.setProperty("latch", pl, nullptr);
+    st.removeChild(st.getChildWithName("PADS"), nullptr);
+    st.appendChild(pads, nullptr);
     ValueTree smps("SAMPLES");
     for (int lane = 0; lane < 4; ++lane) {
         if (!cur[lane]) continue;
@@ -617,7 +643,15 @@ void Processor::setStateInformation(const void* data, int size) {
         cur[lane] = ownedSamples.back().get();
         engine.wantSample[lane].store(cur[lane]);
     }
-    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES"}) st.removeChild(st.getChildWithName(name), nullptr);
+    if (auto pads = st.getChildWithName("PADS"); pads.isValid()) {
+        auto fns = StringArray::fromTokens(pads.getProperty("fn").toString(), ",", "");
+        String lt = pads.getProperty("latch").toString();
+        for (int i = 0; i < kPads && i < fns.size(); ++i) padFn[i].store((uint8_t)jlimit(0, lbx::PF_N - 1, fns[i].getIntValue()));
+        for (int i = 0; i < kPads; ++i) padLatch[i] = i < lt.length() && lt[i] == '1';
+        padUi = 0;
+        engine.liveUi.store(0);
+    }
+    for (auto name : {"PATTERNS", "BREAKS", "SAMPLES", "PADS"}) st.removeChild(st.getChildWithName(name), nullptr);
     params.replaceState(st);
 }
 

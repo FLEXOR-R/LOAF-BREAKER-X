@@ -91,9 +91,14 @@ int main(int argc, char** argv) {
     head.bpm = 230;
     p->selectBreak(3);
     p->engine.nextPattern.store(8);
-    play(*p, head, 3.0);
+    p->padSet(7, true);   // X2, latched
+    play(*p, head, 2.6);
+    p->padSet(1, true);   // R16 held
+    play(*p, head, 0.4);
     ed->content().editPattern(8);
     shoot(*ed, "04_jungle_keep", parts);
+    p->padSet(1, false);
+    p->padSet(7, true);
 
     // 5 a file dragged over the window
     ed->content().fileDragEnter({"x.wav"}, 400, 300);

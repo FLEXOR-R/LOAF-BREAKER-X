@@ -408,6 +408,85 @@ int main(int argc, char** argv) {
         CHECK(offSn < flat * 1e-4, "a level at its bottom didn't silence its role");
     }
 
+    // the black keys, on a break made to read: 32 slices, each a ramp from k / 32 to (k + 1) / 32 (its value says where
+    // the break is), at its own tempo and rate (speed 1)
+    {
+        static Break rb;
+        rb.name = "RAMP"; rb.bpm = 120; rb.bars = 2; rb.rate = (float)fs;
+        int L = (int)(fs * 4.0);
+        rb.l.resize((size_t)L); rb.r.resize((size_t)L);
+        for (int i = 0; i < L; ++i) rb.l[(size_t)i] = rb.r[(size_t)i] = 0.5f * (float)i / (float)L;
+        rb.roles.fill(0);
+        Transport h120 = host; h120.bpm = 120;
+        double p16 = fs * 60.0 / 120.0 / 4.0;
+        auto runLive = [&](const char* brkLane, uint32_t mask, int fromStep, int toStep, std::vector<float>& out, const char* kickLane = nullptr) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
+            lane(p, L_BREAK, brkLane);
+            if (kickLane) lane(p, L_KICK, kickLane);
+            g->queue.push(0, p); g->wantBreak.store(&rb);
+            KickParams k = dry; k.decayMs = 8; k.tune = 400; g->setKick(k);
+            MixParams m = quiet; m.master = 0.5f; m.duck = 0; g->setMix(m);
+            Transport t = h120;
+            out.clear();
+            for (int b = 0; b < (int)(p16 * 32 / 256); ++b) {
+                double st = (double)(b * 256) / p16;
+                g->liveUi.store(st >= fromStep && st < toStep ? mask : 0u);
+                float l[256], r[256];
+                g->process(l, r, 256, t);
+                out.insert(out.end(), l, l + 256);
+                t.ppq += 256 * 120.0 / 60.0 / fs;
+            }
+            return g->latency();
+        };
+        const char* loop = "................................";
+        std::vector<float> ref, x;
+        int lat = runLive(loop, 0, 0, 0, ref);
+        // where the break is at step s (+ frac of it), as the output's value says, in slices
+        auto at = [&](const std::vector<float>& o, double st) {
+            size_t i = (size_t)(st * p16) + (size_t)lat;
+            return i < o.size() ? o[i] : 0.0f;
+        };
+        float unit = at(ref, 4.5) / 4.5f;   // a slice's worth
+        auto where = [&](const std::vector<float>& o, double st) { return at(o, st) / unit; };
+        runLive(loop, pfBit(PF_REV), 4, 8, x);
+        bool rev = where(x, 5.2) > where(x, 5.8) && where(ref, 5.2) < where(ref, 5.8);
+        runLive(loop, pfBit(PF_HLF), 8, 16, x);
+        float half = where(x, 15.5);   // from 8 at half speed: about 11.75 (16 steps would be 15.5)
+        runLive(loop, pfBit(PF_FRZ), 8, 16, x);
+        float f1 = where(x, 10.3), f2 = where(x, 14.3);
+        runLive(loop, pfBit(PF_VNL), 8, 16, x);
+        float v1 = where(x, 12.5), v2 = where(x, 15.5);
+        runLive(loop, pfBit(PF_GAT), 0, 32, x);
+        float gOpen = where(x, 6.25), gShut = std::fabs(at(x, 6.8));
+        runLive(loop, pfBit(PF_RND), 0, 32, x);
+        int moved = 0;
+        for (int st = 1; st < 31; ++st) moved += std::fabs(where(x, st + 0.5) - (st + 0.5f)) > 1.0f;
+        std::printf("black keys: REV %s; HLF after 8 steps at %.2f slices (from 8); FRZ %.2f then %.2f; VNL %.2f then %.2f; GAT open %.2f, shut %.4f; RND moved %d of 30 steps\n",
+                    rev ? "turned round" : "NOT reversed", half, f1, f2, v1, v2, gOpen, gShut, moved);
+        CHECK(rev, "REV didn't reverse the slices");
+        CHECK(std::fabs(half - 11.75f) < 0.6f, "HALF SPEED isn't half (%.2f)", half);
+        CHECK(std::fabs(f1 - f2) < 0.6f && f1 > 7.5f && f1 < 9.0f, "FREEZE didn't hold (%.2f, %.2f)", f1, f2);
+        CHECK(v1 < 12.0f && std::fabs(v2 - v1) < 0.3f, "VINYL didn't stop the break (%.2f, %.2f)", v1, v2);
+        CHECK(std::fabs(gOpen - 6.25f) < 0.3f && gShut < 0.002f, "GATE isn't open then shut");
+        CHECK(moved > 15, "RANDOM moved only %d steps", moved);
+        // DUB: one slice, then rests: its echo 3/16 later, only with DUB held as it played
+        runLive("q_______________________________", 0, 0, 0, ref);
+        runLive("q_______________________________", pfBit(PF_DUB), 0, 2, x);
+        float e0 = std::fabs(at(ref, 3.5)), e1 = std::fabs(at(x, 3.5));
+        std::printf("DUB: 3/16 after a slice, without %.4f, with %.3f\n", e0, e1);
+        CHECK(e0 < 0.001f && e1 > 0.01f, "DUB threw nothing");
+        // the kicks: X2, X4, TRI on a pattern with one kick a bar
+        auto kicks = [&](uint32_t mask) {
+            std::vector<float> o;
+            runLive("________________________________", mask, 0, 32, o, "x...............x...............");
+            return onsets(o, 0, o.size(), 0.05f);
+        };
+        int k0 = kicks(0), kx2 = kicks(pfBit(PF_X2)), kx4 = kicks(pfBit(PF_X4)), ktri = kicks(pfBit(PF_TRI)), kkil = kicks(pfBit(PF_KIL));
+        std::printf("kicks in 2 bars: %d, X2 %d, X4 %d, TRI %d, KIL %d\n", k0, kx2, kx4, ktri, kkil);
+        CHECK(k0 == 2 && kx2 == 4 && kx4 == 32 && ktri == 24 && kkil == 0, "the kick keys miscount");
+    }
+
     // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies
     {
         Kick k; k.prepare(fs);

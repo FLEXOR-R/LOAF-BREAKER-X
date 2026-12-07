@@ -634,7 +634,7 @@ void MasterView::paint(Graphics& g) {
 
 int64 BreakMixView::signature() {
     return sig(proc, {"bm_kick", "bm_snare", "bm_hat", "bm_active", "b_index"}) + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
-           (proc.engine.killKick.load() ? 7 : 0);
+           (proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL)) ? 7 : 0);
 }
 void BreakMixView::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
@@ -653,7 +653,7 @@ void BreakMixView::paint(Graphics& g) {
         }
     }
     int act = (int)pnl::get(proc, "bm_active");
-    bool kk = proc.engine.killKick.load();
+    bool kk = proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL));
     bool on = act == lbx::BM_ALWAYS || act == lbx::BM_ON_KICK || ((act == lbx::BM_WITH_KICK || act == lbx::BM_ON_5_13) && !kk) || (act == lbx::BM_NO_KICK && kk);
     float gk = on ? lbx::bmGain(pnl::get(proc, "bm_kick")) : 1, gs = on ? lbx::bmGain(pnl::get(proc, "bm_snare")) : 1, gh = on ? lbx::bmGain(pnl::get(proc, "bm_hat")) : 1;
     int ns = b->slices();

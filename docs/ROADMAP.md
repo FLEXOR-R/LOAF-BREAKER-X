@@ -23,11 +23,13 @@ one day (the repository is LOAF LORD'S DEN).
 - **The DAW, as the FM-1's VST**: MIDI on its own sample, the host's tempo stopped too, DAW MODE (CLIP GATE, MIDI
   ONLY), the pattern dragged out as a MIDI clip, presets as files, the loudness (LUFS, true peak).
 
+- **The black keys**: twelve, each a function of the FM-1's (rolls, REV HLF FRZ GAT VNL DUB RND KBR BMX, KIL X2 X4
+  TRI), held or latched, MIDI 16-27.
+
 ## Next (FLEXOR to order)
 
-1. **The live of LOAF BREAKER**: the black keys' functions (REVERSE, FREEZE, GATE, FILTER, RANDOM, HALF SPEED, VINYL
-   BREAK, DUB, KIL with LINK, KBR, X2 X4 TRI, rolls with START), the ARP's effects, CHAOS and CHAOS+, SHRED's moves,
-   SPLIT, BREAK MIX, CROSS, the DUCK's SPARE.
+1. **The live of LOAF BREAKER**: the keys' settings (KIL's LINK, the rolls' START, KBR's modes), the ARP's effects,
+   CHAOS and CHAOS+, SHRED's moves, SPLIT, the DUCK's SPARE.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), TAIL modes, D+ and SCREAM, WRECK, HARMONICS,
    MB DRIVE, DRIVE ENV, the KICK EQ, 20 memories, the kick's FX; the drums' labs (SNARE LAB, HAT, CLAP).
 3. **For the DAW**: BUILD and DROP, an FX chain.

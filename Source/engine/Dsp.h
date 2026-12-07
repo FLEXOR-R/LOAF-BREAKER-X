@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace lbx {
 
@@ -201,6 +202,46 @@ private:
     InterPeak ip;
     float g = 1, rel = 0.001f;
     int look = 64, w = 0;
+};
+
+// the DUB: a stereo echo the break is thrown into (only while the key is held, its tail ringing on), each repeat darker
+// and thinner (a lowpass and a highpass in the loop), the other side's a 16th later (ping-pong feel)
+class DubDelay {
+public:
+    void prepare(float sampleRate) {
+        fs = sampleRate;
+        n = (int)(fs * 2.2f) + 8;   // 3/16 down to 60 BPM
+        bl.assign((size_t)n, 0.0f); br.assign((size_t)n, 0.0f);
+        w = 0; quiet = 1 << 30;
+        lpL.lowpass(fs, 2800.0, 0.6); lpR = lpL;
+        hpL.highpass(fs, 160.0, 0.6); hpR = hpL;
+    }
+    // adds the echoes into l, r; the send (0..1) glides; delay in samples
+    void run(float* l, float* r, int m, float send, float delay, float feedback = 0.55f) {
+        if (bl.empty()) return;
+        float sk = 1.0f - std::exp(-1.0f / (0.004f * fs));
+        if (send < 1e-4f && sendG < 1e-4f && quiet > n) return;   // nothing went in for longer than the line: nothing in it
+        int d = std::clamp((int)delay, 1, n - 1);
+        for (int i = 0; i < m; ++i) {
+            sendG += (send - sendG) * sk;
+            int rd = w - d; if (rd < 0) rd += n;
+            float yl = bl[(size_t)rd], yr = br[(size_t)rd];
+            float fl = hpL.run(lpL.run(yl)), fr = hpR.run(lpR.run(yr));
+            bl[(size_t)w] = l[i] * sendG + fr * feedback;   // the sides crossed: it wanders left and right
+            br[(size_t)w] = r[i] * sendG + fl * feedback;
+            w = w + 1 == n ? 0 : w + 1;
+            l[i] += yl * 0.8f; r[i] += yr * 0.8f;
+            // the line goes quiet only once nothing has gone in, nor come out, for longer than it is
+            bool still = std::fabs(bl[(size_t)(w ? w - 1 : n - 1)]) + std::fabs(yl) + std::fabs(yr) < 1e-6f;
+            quiet = still ? quiet + 1 : 0;
+        }
+    }
+    void reset() { std::fill(bl.begin(), bl.end(), 0.0f); std::fill(br.begin(), br.end(), 0.0f); quiet = 1 << 30; sendG = 0; }
+private:
+    float fs = 48000, sendG = 0;
+    int n = 0, w = 0, quiet = 1 << 30;
+    std::vector<float> bl, br;
+    Biquad lpL, lpR, hpL, hpR;
 };
 
 // a gentle loudness ceiling: linear up to the knee, then bends to 1

@@ -60,6 +60,17 @@ with the kicks, as the FM-1's). Window `brkmix` (BreakMixView: the break in its 
 faders, ACTIVE as buttons), its chip beside KEEP PITCH. Panels.cpp's Box: `owned` before `layout` (attachments in a
 layout go before their sliders; the other order crashed on close).
 
+The black keys (7 Dec 2026, the FM-1's BKF_*, rethought): Engine.h `PadFn` (PF_R8 .. PF_BMX, `padShort` /
+`padLong`, `pfBit`), `liveUi` | `liveMidi` the keys on as function bits, `updateLive` once a block: the rolls, KIL KBR
+(with killKick / killBreak), REV RND (the step's slice reversed / another), GAT (each 16th's second half shut), DUB
+(Dsp.h DubDelay, 3/16, crossed), BMX (BREAK MIX as ALWAYS), X2 X4 TRI (the kicks: odd steps, every step, 8th-note
+triplets from the next beat), and the edges: HLF (the voice playing runs on at 0.5, the steps quiet: `breakHeld`, as the
+firmware's 7 Dec fix), VNL (down to 0 over a beat, back in 80 ms), FRZ (the place taken, played again every half 16th).
+The processor: `padFn[12]` / `padLatch[12]` (R8 R16 R32 DUB REV FRZ GAT X2 X4 TRI KIL KBR, the last five latched), the
+state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
+a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
+latch, MIDI and the state.
+
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 

@@ -61,6 +61,15 @@ public:
     void setBreakTiming(int bars, float bpm);                // the break shown: a new copy, its slices again
     void toggleRole(int slice, uint8_t role);                // the break shown
     static bool canImport(const juce::String& path);
+    // the black keys: 12 keys, each a function (lbx::PF_*), held or latched; MIDI notes 16-27 play them too
+    static constexpr int kPads = 12;
+    std::atomic<uint8_t> padFn[kPads];
+    bool padLatch[kPads] = {};
+    void padSet(int i, bool on);                    // the window: a key down or up (latched: a press toggles)
+    bool padIsOn(int i) const { return (padUi >> i) & 1u; }
+    void setPadFn(int i, int fn) { padFn[i].store((uint8_t)fn); padOff(i); }
+    void setPadLatch(int i, bool l) { padLatch[i] = l; padOff(i); }
+    void padOff(int i) { padUi &= ~(1u << i); engine.liveUi.store(padMask(padUi)); }
     juce::File exportMidi(int pattern, int bars);   // the pattern as a .mid (a temporary file, to drag into the DAW)
     static juce::File presetFolder();               // Documents/LOAF BREAKER X/Presets
     bool savePreset(const juce::File&);             // the whole plugin, as the DAW's project keeps it
@@ -70,6 +79,8 @@ private:
     void timerCallback() override;
     void onMidi(const juce::MidiMessage&, const lbx::Transport&, int dawMode);
     lbx::Loudness loud;
+    uint32_t padUi = 0, padMidi = 0;   // the keys on: the window's (message thread), MIDI's (audio thread)
+    uint32_t padMask(uint32_t on) const;
     bool wasPlaying = false;
     double dawLastPpq = -1e9;   // the host's place at the last note on (CLIP GATE)
     float dawGain = 1.0f;

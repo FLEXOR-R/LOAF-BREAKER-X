@@ -86,6 +86,29 @@ int main(int argc, char** argv) {
     p->model[12].len[lbx::L_HAT] = 7;
     p->toggleRole(3, lbx::R_S);
     uint8_t role3 = ub->roles[3];
+    // the black keys: a function and a latch kept; a press on a latched key stays, a second lets go; MIDI 16-27 hold them
+    p->setPadFn(2, lbx::PF_BMX);
+    p->setPadLatch(0, true);
+    p->padSet(0, true); p->padSet(0, false);
+    CHECK(p->engine.liveUi.load() == lbx::pfBit(lbx::PF_R8), "a latched key didn't stay on (%u)", p->engine.liveUi.load());
+    p->padSet(0, true); p->padSet(0, false);
+    CHECK(p->engine.liveUi.load() == 0, "a latched key didn't let go");
+    p->padSet(4, true);
+    CHECK(p->engine.liveUi.load() == lbx::pfBit(lbx::PF_REV), "key 5 isn't REV");
+    p->padSet(4, false);
+    {
+        AudioBuffer<float> b2(2, blk);
+        MidiBuffer m2;
+        m2.addEvent(MidiMessage::noteOn(1, 16 + 10, (uint8)100), 3);
+        m2.addEvent(MidiMessage::noteOn(1, 16 + 2, (uint8)100), 5);
+        p->processBlock(b2, m2);
+        CHECK(p->engine.liveMidi.load() == (lbx::pfBit(lbx::PF_KIL) | lbx::pfBit(lbx::PF_BMX)), "MIDI 26 and 18 didn't hold KIL and BMX (%u)", p->engine.liveMidi.load());
+        m2.clear();
+        m2.addEvent(MidiMessage::noteOff(1, 16 + 10), 3);
+        m2.addEvent(MidiMessage::noteOff(1, 16 + 2), 4);
+        p->processBlock(b2, m2);
+        CHECK(p->engine.liveMidi.load() == 0, "MIDI note offs didn't let the keys go");
+    }
     MemoryBlock st;
     p->getStateInformation(st);
     std::printf("state: %d KB\n", (int)st.getSize() / 1024);
@@ -95,6 +118,8 @@ int main(int argc, char** argv) {
     q->setStateInformation(st.getData(), (int)st.getSize());
     CHECK(q->model[12].s[lbx::L_KICK][5].v == 1 && q->model[12].s[lbx::L_KICK][5].rat == 3, "the state lost a step");
     CHECK(q->model[12].len[lbx::L_HAT] == 7, "the state lost a lane's length");
+    CHECK(q->padFn[2].load() == lbx::PF_BMX && q->padLatch[0] && !q->padLatch[1] && q->padLatch[10] && q->padFn[11].load() == lbx::PF_KBR,
+          "the state lost the black keys");
     CHECK(q->breakCount() == 7, "the imported break wasn't kept (%d breaks)", q->breakCount());
     const lbx::Break* qb = q->breakAt(q->breakIndex());
     CHECK(qb && qb->user && qb->name == "MY BREAK 160" && qb->roles[3] == role3, "the break picked after reading: %s",
