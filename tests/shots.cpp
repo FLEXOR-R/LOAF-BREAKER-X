@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
     head.bpm = 172;
     p->selectBreak(0);
     p->storeKickMem(0); p->storeKickMem(2);
-    p->model[7].kick = 3; p->commit(7);
+    p->model[7].kick = 3; p->model[7].brkB = 3; p->commit(7);
     p->engine.nextPattern.store(7);
     play(*p, head, 6.0);   // (the pattern before, 4 bars, plays out first)
     ed->content().editPattern(7);

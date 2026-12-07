@@ -325,6 +325,11 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     const lbx::Break* b = slots[(size_t)bi].load();
     if (!b) b = slots[0].load();
     engine.wantBreak.store(b);
+    {   // SPLIT: the pattern playing's B (its even bars), from the same audio-thread view of the list
+        int bb = engine.pattern(engine.patternNow.load()).brkB;
+        const lbx::Break* B = bb >= 1 && bb <= (int)slots.size() ? slots[(size_t)(bb - 1)].load() : nullptr;
+        engine.wantBreakB.store(B && B != b ? B : nullptr);
+    }
 
     // the host's clock (its tempo followed playing or stopped)
     lbx::Transport tr;
@@ -682,6 +687,9 @@ void Processor::getStateInformation(MemoryBlock& dest) {
         String ks;
         for (int i = 0; i < lbx::kPatterns; ++i) ks << (int)model[i].kick << (i + 1 < lbx::kPatterns ? "," : "");
         pats.setProperty("kicks", ks, nullptr);
+        StringArray bn;   // SPLIT's B by its name (a break taken out or added moves the numbers)
+        for (int i = 0; i < lbx::kPatterns; ++i) { auto* bb = model[i].brkB ? breakAt(model[i].brkB - 1) : nullptr; bn.add(bb ? String(bb->name) : String()); }
+        pats.setProperty("splitb", bn.joinIntoString("|"), nullptr);
     }
     st.appendChild(pats, nullptr);
     ValueTree brks("BREAKS");
@@ -790,6 +798,18 @@ void Processor::setStateInformation(const void* data, int size) {
         if (list.size() < slots.size()) addBreak(std::move(b));
     }
     publishBreaks();
+    {   // SPLIT's B, by its name, now the breaks are there (a name not found: none)
+        auto bn = StringArray::fromTokens(pats.getProperty("splitb").toString(), "|", "");
+        undoOn = false;
+        for (int i = 0; i < lbx::kPatterns; ++i) {
+            int found = 0;
+            if (i < bn.size() && bn[i].isNotEmpty())
+                for (int k = 0; k < breakCount(); ++k) if (String(breakAt(k)->name) == bn[i]) { found = k + 1; break; }
+            if (model[i].brkB != found) { model[i].brkB = (uint8_t)found; commit(i); }
+        }
+        undoReset();
+        undoOn = true;
+    }
     for (int lane = 0; lane < 4; ++lane) clearSample(lane);
     for (auto t : st.getChildWithName("SAMPLES")) {
         auto s = std::make_unique<lbx::SampleData>();

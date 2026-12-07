@@ -27,6 +27,7 @@ one day (the repository is LOAF LORD'S DEN).
   TRI, CHS) and the ARP's (RISE DIVE RADIO JET PAN BOOM), held or latched, MIDI 16-27; the rolls' START, KBR's
   CUT / FADE, KIL's LINK to an FX slot.
 - **UNDO / REDO** of the patterns.
+- **SPLIT**: a pattern's bars 2 and 4 from another break.
 - **Kick memories**: M1-M8, each pattern its kick.
 - **The drums' lab**: SNAP, DROP / METAL / SPREAD, CLAP / NOISE / BODY layers, GATE, presets for each drum.
 - **FX**: four slots (REVERB DELAY FILTER PHASER CHORUS COMP), each on the BREAK, DRUMS, KICK or MIX, drawn.
@@ -35,7 +36,7 @@ one day (the repository is LOAF LORD'S DEN).
 
 ## Next (FLEXOR to order)
 
-1. **The live of LOAF BREAKER**:    CHAOS's MATH, SHRED's moves, SPLIT, the DUCK's SPARE.
+1. **The live of LOAF BREAKER**:    CHAOS's MATH, SHRED's moves, the DUCK's SPARE.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), D+, 20 memories, the kick's FX, the drums' presets by ear.
 3. **For the DAW**: BUILD and DROP; more effects in the chain.
 4. **The look and the name**.

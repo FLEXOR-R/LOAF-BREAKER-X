@@ -443,6 +443,13 @@ void SeqGrid::paint(Graphics& g) {
         g.setColour(lbx::breakLane(l) ? th::ink : lc);
         g.setFont(th::font(14, 2));
         g.drawText(LANE[l], lab.withTrimmedLeft(10), Justification::centredLeft, false);
+        if (l == lbx::L_BREAK && P.brkB) {   // SPLIT: A + B
+            g.setColour(th::accent);
+            g.fillRoundedRectangle(lab.withTrimmedLeft(52).withWidth(30).reduced(0, 5), 3);
+            g.setColour(th::bg);
+            g.setFont(th::font(11, 2));
+            g.drawText("A+B", lab.withTrimmedLeft(52).withWidth(30), Justification::centred, false);
+        }
         if (l == lbx::L_KICK && P.kick) {   // the pattern plays a kick memory
             g.setColour(th::kick);
             g.fillRoundedRectangle(lab.withTrimmedLeft(44).withWidth(26).reduced(0, 5), 3);
@@ -1075,6 +1082,14 @@ void Main::laneMenu(int l) {
     m.addItem(15, "CLEAR THE LANE");
     for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 48, 64}) len.addItem(100 + n, String(n) + " STEPS", true, proc.model[grid.editing].len[l] == n);
     m.addSubMenu("LENGTH", len);
+    if (l == lbx::L_BREAK) {   // SPLIT: the lane's even bars (2, 4) from another break
+        PopupMenu sb;
+        int cur = proc.model[grid.editing].brkB;
+        sb.addItem(400, "NONE: THIS BREAK ALL ALONG", true, cur == 0);
+        for (int k = 0; k < proc.breakCount() && k < 128; ++k) sb.addItem(401 + k, String(proc.breakAt(k)->name), true, cur == k + 1);
+        m.addSeparator();
+        m.addSubMenu("SPLIT: BARS 2 AND 4 FROM", sb);
+    }
     if (l == lbx::L_KICK) {   // the pattern's kick: the knobs, or a memory (M1-M8, stored from the KICK editor)
         PopupMenu km, st;
         int cur = proc.model[grid.editing].kick;
@@ -1089,6 +1104,13 @@ void Main::laneMenu(int l) {
         auto& P = proc.model[grid.editing];
         int len2 = P.len[l];
         if (r >= 300 && r < 300 + lbx::kKickMems) { proc.storeKickMem(r - 300); say("THE KICK KNOBS STORED IN M" + String(r - 299)); grid.repaint(); return; }
+        if (r >= 400 && r < 400 + 129) {
+            P.brkB = (uint8_t)(r - 400);
+            proc.commit(grid.editing);
+            say(P.brkB ? "SPLIT: BARS 2 AND 4 FROM " + String(proc.breakAt(P.brkB - 1)->name) : String("SPLIT OFF"));
+            grid.repaint();
+            return;
+        }
         if (r >= 200 && r <= 200 + lbx::kKickMems) {
             P.kick = (uint8_t)(r - 200);
             proc.commit(grid.editing);

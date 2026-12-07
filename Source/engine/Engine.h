@@ -53,12 +53,14 @@ struct Pattern {
     uint8_t len[L_N];
     uint8_t pick = PK_FOLLOW;
     uint8_t kick = 0;   // 0 the KICK knobs, 1..8 the kick memory M1-M8
+    uint8_t brkB = 0;   // SPLIT: 0 none, 1..128 the break (its index + 1) whose even bars the break lane plays
     Step s[L_N][kMaxSteps];
     Pattern() { clear(); }
     void clear() {
         for (int l = 0; l < L_N; ++l) { len[l] = 32; for (Step& x : s[l]) x = Step(); }
         pick = PK_FOLLOW;
         kick = 0;
+        brkB = 0;
     }
     int master() const { int m = 1; for (int l = 0; l < L_N; ++l) m = std::max(m, (int)len[l]); return m; }
     const Step& at(int l, long ps) const { return s[l][(size_t)(ps % len[l])]; }
@@ -173,6 +175,7 @@ public:
     PatternQueue queue;
     // read by the UI thread
     std::atomic<int> patStep{-1}, patternNow{0};
+    std::atomic<const Break*> wantBreakB{nullptr};   // SPLIT's B for the pattern playing (nullptr: none)
     std::atomic<long> chaosLoops{0};   // the break lane's loops so far (CHAOS's EVOLVE; the window reads it)
     std::atomic<bool> chaosHeard{false};
     std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170}, limitGain{1};
@@ -188,6 +191,8 @@ public:
         kick.prepare(fs);
         for (int d = 0; d < 3; ++d) { drum[d].setKind((DrumKind)d); drum[d].prepare(fs); }
         brk.prepare(fs);
+        brkB.prepare(fs);
+        bp = &brk;
         auto sz = (size_t)std::max(maxBlock, 16);
         bufKR.assign(sz, 0);
         for (auto& u : fxu) u.prepare(fs);
@@ -217,7 +222,7 @@ public:
         if (kbNow) return;
         PlayOpt o;
         o.gain = std::min(1.27f, vel * 1.27f);
-        brk.play(s, 0.0f, o);
+        bp->play(s, 0.0f, o);
         crossBreak(s);
     }
 
@@ -229,6 +234,7 @@ public:
         kickMems.drain([this](int i, const KickParams& k) { if (i >= 0 && i < kKickMems) { kmem[i] = k; kmemSet[i] = true; } });
         chooseKick();
         if (const Break* b = wantBreak.load(); b != brk.get()) brk.setBreak(b);
+        if (const Break* b = wantBreakB.load(); b != brkB.get()) { brkB.setBreak(b); if (!b) bp = &brk; }
         if (kick.sample() != wantSample[0].load()) kick.setSample(wantSample[0].load());
         for (int d = 0; d < 3; ++d) if (drum[d].sample() != wantSample[d + 1].load()) drum[d].setSample(wantSample[d + 1].load());
         std::fill(bufK.begin(), bufK.begin() + n, 0.0f);
@@ -238,12 +244,15 @@ public:
         double bpm = (tr.hostPlaying || tr.hostTempo) && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
         brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
+        brkB.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
         {   // BREAK MIX: heard per its ACTIVE (ON 5+13: with the kicks, as the FM-1's)
             int act = bmxNow ? (int)BM_ALWAYS : mix.bmActive;
             bool kk = kkNow, on = act == BM_ALWAYS || act == BM_ON_KICK ||
                                              ((act == BM_WITH_KICK || act == BM_ON_5_13) && !kk) || (act == BM_NO_KICK && kk);
-            if (on) brk.setRoleGains(bmGain(mix.bmKick), bmGain(mix.bmSnare), bmGain(mix.bmHat));
-            else brk.setRoleGains(1, 1, 1);
+            for (BreakPlayer* p2 : {&brk, &brkB}) {
+                if (on) p2->setRoleGains(bmGain(mix.bmKick), bmGain(mix.bmSnare), bmGain(mix.bmHat));
+                else p2->setRoleGains(1, 1, 1);
+            }
         }
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         duckRel = 1.0f - std::exp(-1.0f / (std::max(5.0f, mix.duckRelMs) * 0.001f * fs));
@@ -254,11 +263,11 @@ public:
         if (a >= 0) drumHit(a, 0.9f, false, 0.0f);
         // a slice played by hand comes in at once; let go, the pattern takes over at its next step (stopped: silence)
         int held = heldSlice.load();
-        if (held >= 0 && held != handSlice) { brk.play(held); handSlice = held; }
-        if (held < 0 && handSlice >= 0) { handSlice = -1; if (!running) brk.stop(); }
+        if (held >= 0 && held != handSlice) { bp->play(held); handSlice = held; }
+        if (held < 0 && handSlice >= 0) { handSlice = -1; if (!running) stopBreak(); }
 
         if (!play) {
-            if (running) { brk.stop(); running = false; patStep.store(-1); nEv = 0; }
+            if (running) { stopBreak(); bp = &brk; running = false; patStep.store(-1); nEv = 0; }
             int np = nextPattern.exchange(-1);
             if (np >= 0) patternNow.store(np);
             pos = 0;
@@ -276,7 +285,7 @@ public:
                 if (std::ceil(dt - 1e-9) >= n - i) { render(i, n - i); pos += (n - i) * per; break; }
                 int m = std::max(0, (int)std::ceil(dt - 1e-9));
                 if (m > 0) { render(i, m); i += m; pos += m * per; }
-                if (tFrz <= t) { if (!kbCut) brk.playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
+                if (tFrz <= t) { if (!kbCut) bp->playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
                 else if (tTri <= t) { drumHit(0, 0.85f, false, 0.0f); triAt += 4.0 / 3.0; }   // TRI: an 8th triplet
                 else if (tEv <= tStep && tEv <= tRoll) fireEvent();
                 else if (tRoll <= tStep) rollHit();
@@ -344,7 +353,7 @@ private:
         Ev e = ev[0];
         for (int i = 1; i < nEv; ++i) ev[i - 1] = ev[i];
         --nEv;
-        if (e.kind == 4) { if (!kbCut && handSlice < 0 && rollNow == 0 && !breakHeld()) { brk.play(e.slice, 0.0f, e.o); crossBreak(e.slice); } }
+        if (e.kind == 4) { if (!kbCut && handSlice < 0 && rollNow == 0 && !breakHeld()) { bp->play(e.slice, 0.0f, e.o); crossBreak(e.slice); } }
         else drumHit(e.kind, e.vel, e.open, e.pitch);
     }
     void drumHit(int d, float vel, bool open, float pitch) {
@@ -359,7 +368,7 @@ private:
     void crossKick() { kickAt = absT; if (absT - snareAt <= near()) crossStart(); }
     void crossSnare() { snareAt = absT; if (absT - kickAt <= near()) crossStart(); }
     void crossBreak(int sl) {
-        const Break* b = brk.get();
+        const Break* b = bp->get();
         if (!b || mix.crossAmt <= 0) return;
         bool sn = sl >= 0 && sl < 128 && (b->roles[(size_t)sl] & R_S);
         if ((sn && (mix.crossOn == 0 || mix.crossOn == 2)) || mix.crossOn == 3) crossSnare();
@@ -386,6 +395,7 @@ private:
         nEv = 0;
         int np = nextPattern.exchange(-1);
         if (np >= 0) { patternNow.store(np); chooseKick(); }
+        bp = &brk;
         // the pattern lines up with the host's bars: its start the last multiple of its length
         long k = (long)std::floor(p0);
         long M = pats[patternNow.load()].master();
@@ -402,7 +412,7 @@ private:
     }
     bool chance(const Step& s) { return s.chance >= 100 || (rng.next() * 0.5f + 0.5f) * 100.0f < (float)s.chance; }
     int pickSlice(const Pattern& P, uint8_t role, int loopSlice, long ps) {
-        const Break* b = brk.get();
+        const Break* b = bp->get();
         if (!b) return -1;
         int n = b->slices(), cnt = 0, last = -1, first = -1;
         for (int s = 0; s < n; ++s) if (b->roles[(size_t)s] & role) { if (first < 0) first = s; last = s; ++cnt; }
@@ -455,7 +465,13 @@ private:
         }
         // the break: a slice by hand holds; a live roll repeats the step's slice; KILL BREAK silences it
         if (handSlice >= 0) return;
-        const Break* b = brk.get();
+        // SPLIT: the break lane's even bars (2, 4) from break B when the pattern has one, with B's own Slice Map
+        bool switched = false;
+        if (rollNow == 0 && !breakHeld()) {
+            BreakPlayer* want = brkB.get() && ((ps % P.len[L_BREAK]) / 16) % 2 == 1 ? &brkB : &brk;
+            if (want != bp) { bp->stop(); bp = want; switched = true; }
+        }
+        const Break* b = bp->get();
         int ns = b ? b->slices() : kMaxSteps;
         int loopSlice = (int)((ps % P.len[L_BREAK]) % ns);
         const Step* src = nullptr;
@@ -479,16 +495,17 @@ private:
         if (rollNow > 0) {
             if (rollAt < 0) {   // armed: it begins on this step, or waits (the break holding) for the next 8th or beat
                 if ((mix.rollStart == RS_8TH && ps % 2) || (mix.rollStart == RS_BEAT && ps % 4)) return;
-                rollSlice = sl >= 0 ? sl : brk.sliceSounding() >= 0 ? brk.sliceSounding() : loopSlice;
+                rollSlice = sl >= 0 ? sl : bp->sliceSounding() >= 0 ? bp->sliceSounding() : loopSlice;
                 rollAt = t16;
             }
             return;   // rollHit plays it
         }
         rollAt = -1;
-        if (kbCut || sl == -2) { brk.stop(); return; }
+        if (kbCut || sl == -2) { stopBreak(); return; }
         if (breakHeld()) return;   // HALF SPEED, VINYL, FREEZE hold the break as it is
         if (rndNow && sl >= 0) sl = (int)((rng.next() * 0.5f + 0.5f) * (float)ns) % ns;   // RANDOM: any slice
-        if (hold && atStart) { if (fx) brk.fxNow(fx, stepLen); return; }
+        if (switched && hold && sl != -2) { hold = false; sl = loopSlice; }   // (a HOLD over the switch: B's own slice)
+        if (hold && atStart) { if (fx) bp->fxNow(fx, stepLen); return; }
         if (hold) sl = loopSlice;   // (coming in mid-step on a HOLD: the loop's own)
         int rat = std::max<int>(1, src->rat);
         bool chRev = false;
@@ -512,7 +529,7 @@ private:
         int bmAct = bmxNow ? (int)BM_ALWAYS : mix.bmActive;
         if (bmAct == BM_ON_KICK) o.mixRoles = P.at(L_KICK, ps).v && !kkNow ? (uint8_t)7 : (uint8_t)0;
         else if (bmAct == BM_ON_5_13) o.mixRoles = (uint8_t)(R_K | R_H | ((ps % 16 == 4 || ps % 16 == 12) ? R_S : 0));
-        brk.play(sl, (float)frac, o);
+        bp->play(sl, (float)frac, o);
         if (atStart) crossBreak(sl);
         if (atStart)
             for (int j = 1; j < rat; ++j) addEv({t16 + len16 * j / rat, 4, 0, sl, o, false, 0});
@@ -520,7 +537,7 @@ private:
     void rollHit() {
         int r = rollNow;
         if (r <= 0) { rollAt = -1; return; }
-        if (!kbCut) brk.play(rollSlice);
+        if (!kbCut) bp->play(rollSlice);
         double len = r == 1 ? 2.0 : r == 2 ? 1.0 : 0.5;
         rollAt += len;
     }
@@ -530,6 +547,7 @@ private:
         absT += m;
         for (Drum& d : drum) d.render(bufDL.data() + i, bufDR.data() + i, m);
         brk.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
+        if (brkB.get()) brkB.render(bufL.data() + i, bufR.data() + i, m, 1.0f);
         bool kbFade = kbNow && mix.kbrMode == KB_FADE;
         if (kbFade || kbG < 1.0f) {   // KILL BREAK as a FADE: out over a quarter of a bar, back in 5 ms (CUT stops it outright)
             float down = (float)(per / 4.0), up = 1.0f / (0.005f * fs);
@@ -570,6 +588,8 @@ private:
     }
     // the black keys: what is on now, and what each press or release starts
     bool breakHeld() const { return halfNow || vnlNow || frzNow; }
+    void stopBreak() { brk.stop(); brkB.stop(); }
+    void rampBoth(float m, float samples) { brk.rampSpeed(m, samples); brkB.rampSpeed(m, samples); }
     // the kick: the knobs', or the memory the pattern playing asks for (each block, and as a new pattern comes in)
     void chooseKick() {
         int km = pats[patternNow.load()].kick;
@@ -592,8 +612,8 @@ private:
         int r = roll.load(), wasRoll = rollNow;
         rollNow = r ? r : has(PF_R32) ? 3 : has(PF_R16) ? 2 : has(PF_R8) ? 1 : 0;
         if (rollNow > 0 && wasRoll == 0 && mix.rollStart == RS_NOW && running && !kbCut) {   // NOW: from where the break is
-            int sd = brk.sliceSounding();
-            const Break* b = brk.get();
+            int sd = bp->sliceSounding();
+            const Break* b = bp->get();
             rollSlice = sd >= 0 ? sd : (int)std::floor(pos) % std::max(1, b ? b->slices() : 32);
             rollAt = pos;
         }
@@ -601,23 +621,23 @@ private:
         kbNow = killBreak.load() || has(PF_KBR);
         bool wasCut = kbCut;
         kbCut = kbNow && mix.kbrMode == KB_CUT;
-        if (kbCut && !wasCut) brk.stop();   // CUT: out at the press
+        if (kbCut && !wasCut) stopBreak();   // CUT: out at the press
         revNow = has(PF_REV); gatNow = has(PF_GAT); dubNow = has(PF_DUB); rndNow = has(PF_RND); bmxNow = has(PF_BMX);
         x2Now = has(PF_X2); x4Now = has(PF_X4); chsNow = has(PF_CHS);
         arpOn = 0;
         for (int a = 0; a < AX_N; ++a) if (has(PF_RISE + a)) arpOn |= 1u << a;
         { ChaosParams cp; chaosHeard.store(chaosNow(cp)); }
         // HALF SPEED: what plays runs on at half its speed (none: the break from where the loop is), the steps quiet
-        if (on & pfBit(PF_HLF)) { halfNow = true; brk.rampSpeed(0.5f, 0.002f * fs); if (brk.voicePos() < 0 && running) brk.play((int)std::floor(pos)); }
-        if (off & pfBit(PF_HLF)) { halfNow = false; brk.rampSpeed(vnlNow ? brk.speedMul() : 1.0f, 0.002f * fs); }
+        if (on & pfBit(PF_HLF)) { halfNow = true; rampBoth(0.5f, 0.002f * fs); if (bp->voicePos() < 0 && running) bp->play((int)std::floor(pos)); }
+        if (off & pfBit(PF_HLF)) { halfNow = false; rampBoth(vnlNow ? bp->speedMul() : 1.0f, 0.002f * fs); }
         // VINYL: down to a stop over a beat, held there; let go, back up over 80 ms and on with the steps
-        if (on & pfBit(PF_VNL)) { vnlNow = true; brk.rampSpeed(0.0f, (float)(4.0 / per)); }
-        if (off & pfBit(PF_VNL)) { vnlNow = false; brk.rampSpeed(halfNow ? 0.5f : 1.0f, 0.08f * fs); }
+        if (on & pfBit(PF_VNL)) { vnlNow = true; rampBoth(0.0f, (float)(4.0 / per)); }
+        if (off & pfBit(PF_VNL)) { vnlNow = false; rampBoth(halfNow ? 0.5f : 1.0f, 0.08f * fs); }
         // FREEZE: where the break is, its 32nd over and over
         if (on & pfBit(PF_FRZ)) {
             frzNow = true;
-            frzPos = brk.voicePos();
-            if (frzPos >= 0) { brk.playAt(frzPos); frzAt = pos + 0.5; } else frzAt = -1;
+            frzPos = bp->voicePos();
+            if (frzPos >= 0) { bp->playAt(frzPos); frzAt = pos + 0.5; } else frzAt = -1;
         }
         if (off & pfBit(PF_FRZ)) { frzNow = false; frzAt = -1; }
         // TRI: the pattern's kicks out, a kick every 8th triplet from the next beat
@@ -628,7 +648,8 @@ private:
     float fs = 44100;
     Kick kick;
     Drum drum[3];
-    BreakPlayer brk;
+    BreakPlayer brk, brkB;   // A, and SPLIT's B
+    BreakPlayer* bp = &brk;  // the one the steps play
     MixParams mix;
     Pattern pats[kPatterns];
     std::vector<float> bufK, bufKR, bufDL, bufDR, bufL, bufR;

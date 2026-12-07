@@ -81,6 +81,14 @@ state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audi
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
 
+SPLIT (7 Dec 2026, the FM-1's A + B): Pattern.brkB (0 none, 1..128 a break's index + 1); Engine.h two players, `brk`
+(A) and `brkB`, `bp` the one the steps play (rolls, FREEZE, HALF, the events, CROSS, pickSlice all through it; both
+rendered, both given the speed, the role gains, the ramps: `rampBoth`, `stopBreak`); onStep switches to B on the
+break lane's even bars ((ps % len) / 16 odd) when `wantBreakB` is set (the processor, each block, from the pattern
+playing's brkB through `slots`), not while a roll or a held key holds; a HOLD over the switch plays B's own slice.
+The state: PATTERNS' "splitb" (B by name, mapped once the breaks are read). The window: the BREAK lane's menu SPLIT:
+BARS 2 AND 4 FROM, its A+B badge. lbx_render: a ramp A and a falling ramp B, bar by bar.
+
 UNDO / REDO (7 Dec 2026): in Processor::commit (every pattern edit goes through it): a pattern that differs from its
 `committed` copy (memcmp: Pattern is all bytes, no padding) pushes that copy on `undoStack` (one step for the same
 pattern within 600 ms: a drag; 200 kept), REDO cleared; `undo` / `redo` swap with `redoStack` and commit; off while

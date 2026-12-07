@@ -132,6 +132,7 @@ int main(int argc, char** argv) {
         p->storeKickMem(4);
         tp->setValueNotifyingHost(tp->convertTo0to1(was));
         p->model[3].kick = 5; p->commit(3);
+        p->model[3].brkB = (uint8_t)p->breakCount(); p->commit(3);   // SPLIT: B the imported break (the last one)
     }
     MemoryBlock st;
     p->getStateInformation(st);
@@ -142,6 +143,7 @@ int main(int argc, char** argv) {
     q->setStateInformation(st.getData(), (int)st.getSize());
     CHECK(q->model[12].s[lbx::L_KICK][5].v == 1 && q->model[12].s[lbx::L_KICK][5].rat == 3, "the state lost a step");
     CHECK(q->model[12].len[lbx::L_HAT] == 7, "the state lost a lane's length");
+    CHECK(q->model[3].brkB == q->breakCount() && q->breakAt(q->model[3].brkB - 1)->name == "MY BREAK 160", "the state lost SPLIT's B (%d)", q->model[3].brkB);
     CHECK(q->kmemSet[4] && std::abs(q->kmem[4].tune - 55.0f) < 0.01f && !q->kmemSet[0] && q->model[3].kick == 5, "the state lost the kick memory");
     CHECK(q->recallKickMem(4) && std::abs(q->params.getRawParameterValue("k_tune")->load() - 55.0f) < 0.01f, "M5 didn't come back on the knobs");
     CHECK(q->padFn[2].load() == lbx::PF_BMX && q->padLatch[0] && !q->padLatch[1] && q->padLatch[10] && q->padFn[11].load() == lbx::PF_KBR,

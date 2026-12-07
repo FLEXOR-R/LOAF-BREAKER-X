@@ -424,12 +424,13 @@ int main(int argc, char** argv) {
         ChaosParams chp;   // CHAOS for runLive (off)
         bool chKey = false;
         std::function<void(MixParams&)> mixSet;   // more settings for runLive
+        const Break* splitB = nullptr;            // SPLIT's B for runLive
         auto runLive = [&](const char* brkLane, uint32_t mask, int fromStep, int toStep, std::vector<float>& out, const char* kickLane = nullptr) {
             auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 32;
             lane(p, L_BREAK, brkLane);
             if (kickLane) lane(p, L_KICK, kickLane);
-            g->queue.push(0, p); g->wantBreak.store(&rb);
+            g->queue.push(0, p); g->wantBreak.store(&rb); g->wantBreakB.store(splitB);
             KickParams k = dry; k.decayMs = 8; k.tune = 400; g->setKick(k);
             MixParams m = quiet; m.master = 0.5f; m.duck = 0; m.chaos = chp; m.chaosOnKey = chKey;
             if (mixSet) mixSet(m);
@@ -517,6 +518,24 @@ int main(int argc, char** argv) {
         double on4 = diffAt(x, 4.5), on12 = diffAt(x, 12.5);
         std::printf("KIL LINK: a reverb off while killed: %.5f (killed) %.4f (not); on only then: %.5f (not) %.4f (killed)\n", off12, off20, on4, on12);
         CHECK(off12 < 1e-6 && off20 > 1e-3 && on4 < 1e-6 && on12 > 1e-3, "KIL's LINK");
+        // SPLIT: B a ramp going down (its value negative): bar 1 from A, bar 2 from B at B's own slices, a HOLD over the
+        // switch B's slice; without B the bar A's
+        {
+            static Break rbB = rb;
+            rbB.name = "RAMP B";
+            for (size_t i = 0; i < rbB.l.size(); ++i) rbB.l[i] = rbB.r[i] = -rb.l[i];
+            splitB = &rbB;
+            runLive(loop, 0, 0, 0, x);
+            float a5 = where(x, 5.5), b20 = where(x, 20.5), b31 = where(x, 31.5);
+            runLive("a-------------------------------", 0, 0, 0, x);   // (slice 1, then HOLD all along)
+            float h16 = where(x, 16.5);
+            splitB = nullptr;
+            runLive(loop, 0, 0, 0, x);
+            float n20 = where(x, 20.5);
+            std::printf("SPLIT: bar 1 A at 5.5 %.2f; bar 2 B at 20.5 %.2f, 31.5 %.2f; a HOLD over the switch %.2f; no B %.2f\n", a5, b20, b31, h16, n20);
+            CHECK(std::fabs(a5 - 5.5f) < 0.3f && std::fabs(b20 + 20.5f) < 0.3f && std::fabs(b31 + 31.5f) < 0.3f && std::fabs(h16 + 16.5f) < 0.3f &&
+                  std::fabs(n20 - 20.5f) < 0.3f, "SPLIT");
+        }
         // the kicks: X2, X4, TRI on a pattern with one kick a bar
         auto kicks = [&](uint32_t mask) {
             std::vector<float> o;
