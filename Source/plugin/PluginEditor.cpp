@@ -104,6 +104,22 @@ void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, 
 void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle st, Slider& s) {
     auto r = Rectangle<float>((float)x, (float)y, (float)w, (float)h);
     float cy = r.getCentreY();
+    if (st == Slider::LinearVertical) {   // a fader (BREAK MIX)
+        Colour col((uint32)(int64)s.getProperties()["col"]);
+        float cx = r.getCentreX();
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(Rectangle<float>(8, r.getHeight()).withCentre({cx, r.getCentreY()}), 4);
+        float zero = (float)s.getPositionOfValue(0.0);   // the 0 dB mark
+        g.setColour(th::dim);
+        g.fillRect(cx - 14, zero - 1, 28.0f, 2.0f);
+        g.setColour(col);
+        g.fillRoundedRectangle(cx - 4, jmin(pos, zero), 8, std::abs(zero - pos), 3);
+        g.setColour(th::ink);
+        g.fillRoundedRectangle(cx - 16, pos - 6, 32, 12, 3);
+        g.setColour(th::bg);
+        g.fillRect(cx - 10, pos - 1, 20.0f, 2.0f);
+        return;
+    }
     if (!(bool)s.getProperties()["dj"]) {   // a plain bar (the step editor)
         g.setColour(th::panel2);
         g.fillRoundedRectangle(r.withHeight(6).withCentre({r.getCentreX(), cy}), 3);
@@ -112,7 +128,6 @@ void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, 
         g.fillRoundedRectangle(jmin(from, pos), cy - 3, std::abs(pos - from), 6, 3);
         g.setColour(th::ink);
         g.fillEllipse(pos - 6, cy - 6, 12, 12);
-        ignoreUnused(st);
         return;
     }
     // the DJ filter: a long track, its middle open; left a lowpass, right a highpass
@@ -790,6 +805,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("filter", "FILTER", th::accent);
     chip("filter2", "CURVE", th::accent);
     chip("master", "MASTER", th::accent);
+    chip("brkmix", "BREAK MIX", th::snare);
     const char* dn[3] = {"s", "h", "c"};
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     const char* dl[4] = {"LEVEL", "TUNE", "DECAY", "TONE"};
@@ -1005,6 +1021,7 @@ void Main::resized() {
     bpmSel.setBounds(X + 456, 68, 150, 30);
     import.setBounds(X + 614, 68, 90, 30);
     keep.setBounds(X + 712, 68, 110, 30);
+    chips[10]->setBounds(X + 830, 69, 100, 28);   // BREAK MIX
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
@@ -1117,7 +1134,7 @@ void Main::paint(Graphics& g) {
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
                        "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
-                   keep.getRight() + 14, 68, Editor::W - 16 - keep.getRight() - 14, 30, Justification::centredLeft, true);
+                   keep.getRight() + 124, 68, Editor::W - 16 - keep.getRight() - 124, 30, Justification::centredLeft, true);
     }
     // the patterns
     g.setColour(th::dim);

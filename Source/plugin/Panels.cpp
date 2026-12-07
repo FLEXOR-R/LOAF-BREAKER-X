@@ -630,6 +630,57 @@ void MasterView::paint(Graphics& g) {
     row("LIMITER", lg, "dB", lg < -0.05f ? th::kick : th::dim);
 }
 
+// ---- BREAK MIX ----
+
+int64 BreakMixView::signature() {
+    return sig(proc, {"bm_kick", "bm_snare", "bm_hat", "bm_active", "b_index"}) + (int64)(pointer_sized_int)proc.breakAt(proc.breakIndex()) +
+           (proc.engine.killKick.load() ? 7 : 0);
+}
+void BreakMixView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    const lbx::Break* b = proc.breakAt(proc.breakIndex());
+    if (!b || !b->len()) return;
+    auto a = r.reduced(8, 22).withTrimmedBottom(0);
+    int W = (int)a.getWidth();
+    if (b != shown || W != shownW) {
+        shown = b; shownW = W;
+        lo.assign((size_t)W, 0); hi.assign((size_t)W, 0);
+        for (int x = 0; x < W; ++x) {
+            int s0 = (int)((int64)b->len() * x / W), s1 = (int)((int64)b->len() * (x + 1) / W);
+            for (int i = s0; i < s1; ++i) { float v = 0.5f * (b->l[(size_t)i] + b->r[(size_t)i]); lo[(size_t)x] = jmin(lo[(size_t)x], v); hi[(size_t)x] = jmax(hi[(size_t)x], v); }
+        }
+    }
+    int act = (int)pnl::get(proc, "bm_active");
+    bool kk = proc.engine.killKick.load();
+    bool on = act == lbx::BM_ALWAYS || act == lbx::BM_ON_KICK || ((act == lbx::BM_WITH_KICK || act == lbx::BM_ON_5_13) && !kk) || (act == lbx::BM_NO_KICK && kk);
+    float gk = on ? lbx::bmGain(pnl::get(proc, "bm_kick")) : 1, gs = on ? lbx::bmGain(pnl::get(proc, "bm_snare")) : 1, gh = on ? lbx::bmGain(pnl::get(proc, "bm_hat")) : 1;
+    int ns = b->slices();
+    float scale = 1.0f;
+    for (size_t x = 0; x < hi.size(); ++x) scale = jmax(scale, hi[x] * 1.05f, -lo[x] * 1.05f);
+    float cy = a.getCentreY(), amp = a.getHeight() * 0.5f / 2.0f;   // (room for +6 dB above the flat)
+    for (int x = 0; x < W; ++x) {
+        int sl = jlimit(0, ns - 1, x * ns / W);
+        uint8 rl = b->roles[(size_t)sl];
+        Colour c = th::dim.withAlpha(0.6f);
+        float gg = 1;
+        if (rl & lbx::R_S) { c = th::snare; gg = gs; } else if (rl & lbx::R_K) { c = th::kick; gg = gk; } else if (rl & lbx::R_H) { c = th::hat; gg = gh; }
+        g.setColour(c.withAlpha(0.9f));
+        float h0 = hi[(size_t)x] / scale * amp * jmin(gg, 4.0f), l0 = lo[(size_t)x] / scale * amp * jmin(gg, 4.0f);
+        g.fillRect(a.getX() + (float)x, cy - h0, 1.0f, jmax(1.0f, h0 - l0));
+    }
+    g.setColour(th::line);
+    for (int k = 0; k <= ns; k += 4) g.fillRect(a.getX() + a.getWidth() * (float)k / (float)ns, a.getY(), 1.0f, a.getHeight());
+    g.setFont(th::font(12, 2));
+    g.setColour(on ? th::ink : th::dim);
+    g.drawText(String(b->name) + (on ? String("  -  BREAK MIX ON") : act == lbx::BM_OFF ? String("  -  OFF") : String("  -  WAITING (") + lbx::bmActiveName(act) + ")"),
+               r.reduced(8, 4).withHeight(14), Justification::topLeft, false);
+    g.setColour(th::dim);
+    g.setFont(th::font(11, 1));
+    g.drawText("K S H: THE SLICE MAP'S ROLES (CLICK THEM UNDER THE BREAK TO CHANGE ONE)", r.reduced(8, 4), Justification::bottomLeft, false);
+}
+
 // ---- a drum ----
 
 int64 DrumPreview::signature() {
@@ -695,8 +746,10 @@ namespace {
 // a box of knobs and pictures laid out by its own resized
 class Box : public Component {
 public:
-    std::function<void(Box&)> layout;
+    // (the components first: what the layout holds, attachments among them, goes before them)
     OwnedArray<Component> owned;
+    std::function<void(Box&)> layout;
+    ~Box() override { layout = nullptr; }
     template <class T> T* add(T* c) { owned.add(c); addAndMakeVisible(c); return c; }
     void resized() override { if (layout) layout(*this); }
 };
@@ -1010,6 +1063,54 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
     if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "brkmix") {
+        col = th::snare; title = "BREAK MIX  -  THE BREAK'S OWN KICKS, SNARES, HATS";
+        auto* b = new Box();
+        auto* view = b->add(new BreakMixView(p));
+        std::vector<std::tuple<const char*, const char*, Colour>> fd = {{"bm_kick", "KICKS", th::kick}, {"bm_snare", "SNARES", th::snare}, {"bm_hat", "HATS", th::hat}};
+        auto faders = std::make_shared<std::vector<Slider*>>();
+        auto atts = std::make_shared<std::vector<std::unique_ptr<SliderParameterAttachment>>>();
+        auto names = std::make_shared<std::vector<Label*>>();
+        for (auto& [id2, nm, c] : fd) {
+            auto* sl = b->add(new Slider(Slider::LinearVertical, Slider::TextBoxBelow));
+            sl->setTextBoxStyle(Slider::TextBoxBelow, true, 60, 18);
+            sl->setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
+            sl->getProperties().set("col", (int64)c.getARGB());
+            auto* prm = dynamic_cast<RangedAudioParameter*>(p.params.getParameter(id2));
+            atts->push_back(std::make_unique<SliderParameterAttachment>(*prm, *sl));
+            sl->setDoubleClickReturnValue(true, 0.0);
+            sl->textFromValueFunction = [prm](double) { return prm->getCurrentValueAsText(); };
+            sl->updateText();
+            faders->push_back(sl);
+            auto* lb = b->add(new Label({}, nm));
+            lb->setColour(Label::textColourId, c);
+            lb->setJustificationType(Justification::centred);
+            names->push_back(lb);
+        }
+        auto act = std::make_shared<std::vector<Chip*>>();
+        for (int i = 0; i < lbx::BM_N; ++i) {
+            auto* c = b->add(new Chip());
+            c->text = lbx::bmActiveName(i); c->col = i ? th::snare : th::dim;
+            c->onClick = [&p, i] { pnl::set(p, "bm_active", (float)i); };
+            c->lit = [&p, i] { return (int)pnl::get(p, "bm_active") == i; };
+            act->push_back(c);
+        }
+        auto* hint = b->add(new Label({}, "ACTIVE: WHEN THE LEVELS ARE HEARD"));
+        hint->setColour(Label::textColourId, th::dim);
+        b->layout = [view, faders, names, act, hint, atts](Box& bx) {
+            int fw = 70, fx = bx.getWidth() - 3 * fw;
+            view->setBounds(0, 0, fx - 10, bx.getHeight() - 82);
+            for (int i = 0; i < 3; ++i) {
+                (*names)[(size_t)i]->setBounds(fx + i * fw, 0, fw, 20);
+                (*faders)[(size_t)i]->setBounds(fx + i * fw, 22, fw, bx.getHeight() - 22);
+            }
+            hint->setBounds(0, bx.getHeight() - 78, fx - 10, 18);
+            int cw = (fx - 10) / 3;
+            for (int i = 0; i < (int)act->size(); ++i) (*act)[(size_t)i]->setBounds((i % 3) * cw, bx.getHeight() - 58 + (i / 3) * 30, cw - 4, 26);
+        };
+        b->setSize(720, 330);
+        return std::unique_ptr<Component>(b);
+    }
     if (id == "master") {
         col = th::accent; title = "MASTER  -  LOUDNESS AND LIMITER, THE LAST 30 SECONDS";
         auto* b = new Box();

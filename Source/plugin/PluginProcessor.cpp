@@ -19,6 +19,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
         auto txt = [u, dec, lo, hi](float x, int) {
             if (u.isEmpty()) return lo < 0 ? String(x > 0.005f ? "+" : "") + String(roundToInt(x * 100)) : String(roundToInt(x * 100)) + " %";
             if (u == "Hz" && lo <= 0 && x < 30) return String("OFF");
+            if (u == "dB" && lo <= -30 && x <= -29.9f) return String("OFF");
             if (u == "Q") return "Q " + String(x, x < 1 ? 2 : 1);
             if (u == "ms" && x < 10) return String(x, 1) + " ms";
             String s = dec ? String(x, dec) : String(roundToInt(x));
@@ -95,6 +96,11 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("master", "Master", 0.8f);
     f("tempo", "Tempo", 60.0f, 300.0f, 170.0f, 1.0f, "BPM");
     f("duck_rel", "Duck Release", 10.0f, 500.0f, 70.0f, 100.0f, "ms");
+    f("bm_kick", "Break Mix Kicks", -30.0f, 12.0f, 0.0f, 1.0f, "dB");
+    f("bm_snare", "Break Mix Snares", -30.0f, 12.0f, 0.0f, 1.0f, "dB");
+    f("bm_hat", "Break Mix Hats", -30.0f, 12.0f, 0.0f, 1.0f, "dB");
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bm_active", 1}, "Break Mix Active",
+                                                       StringArray{"OFF", "WITH KICK", "NO KICK", "ALWAYS", "ON KICK", "ON 5+13"}, 0));
     pct("b_reso", "Break Filter Reso", 0.2f);
     pct("x_amt", "Cross Amount", 0.0f);
     f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
@@ -136,7 +142,7 @@ Processor::Processor()
     raw.k_type = g("k_type"); raw.k_tone = g("k_tone"); raw.k_xsub = g("k_xsub"); raw.k_eql = g("k_eql");
     raw.k_eqm = g("k_eqm"); raw.k_eqmhz = g("k_eqmhz"); raw.k_eqh = g("k_eqh"); raw.k_level = g("k_level");
     for (auto id : {"k_eqlhz", "k_eqlq", "k_eqmq", "k_eqhhz", "k_eqhq", "k_pl", "k_plhz", "k_pm", "k_pmhz", "k_pmq", "k_ph", "k_phhz",
-                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "duck_rel", "b_reso", "x_amt", "x_len", "x_ret", "x_on"})
+                    "k_attack", "k_clickhz", "k_tail", "k_tailat", "k_denv", "k_denvms", "k_h2", "k_h3", "k_h4", "k_h5", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on"})
         more[id] = g(id);
     raw.k_body = g("k_body"); raw.k_smp = g("k_smp"); raw.k_smptune = g("k_smptune");
     const char* dn[3] = {"s", "h", "c"};
@@ -213,6 +219,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.brkPitch = v(raw.b_pitch); m.brkFilter = v(raw.b_filter); m.duck = v(raw.duck); m.swing = v(raw.swing); m.tempo = v(raw.tempo);
     m.brkKeep = v(raw.b_keep) > 0.5f;
     m.duckRelMs = mv("duck_rel"); m.brkReso = mv("b_reso");
+    m.bmKick = mv("bm_kick"); m.bmSnare = mv("bm_snare"); m.bmHat = mv("bm_hat"); m.bmActive = (int)mv("bm_active");
     m.crossAmt = mv("x_amt"); m.crossLen = mv("x_len"); m.crossRet = mv("x_ret"); m.crossOn = (int)mv("x_on");
     engine.setMix(m);
     // the break (b_index may be automated: the slots are the audio thread's own view of the list)

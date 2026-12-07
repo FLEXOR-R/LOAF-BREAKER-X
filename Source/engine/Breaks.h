@@ -111,6 +111,7 @@ struct PlayOpt {
     float pitch = 0;        // semitones
     bool rev = false;
     float gain = 1;
+    uint8_t mixRoles = R_K | R_S | R_H;   // BREAK MIX: the roles whose level this slice takes (ON KICK, ON 5+13 narrow it)
     int fx = BFX_NONE;
     float stepLen = 0;      // samples a 16th (what TAPE, RISE, DIVE, CUT last)
 };
@@ -140,6 +141,11 @@ public:
         float st = br->sliceStart(s), w = br->sliceStart(s + 1) - st;
         n = Voice();
         n.on = true; n.slice = s; n.gain = o.gain;
+        {   // BREAK MIX: the slice's role, a snare's first, then a kick's, then a hat's
+            uint8_t r = br->roles[(size_t)s & 127];
+            n.role = (r & R_S) ? 2 : (r & R_K) ? 1 : (r & R_H) ? 3 : 0;
+            if (n.role && !(o.mixRoles & (n.role == 1 ? R_K : n.role == 2 ? R_S : R_H))) n.role = 0;
+        }
         n.dir = o.rev ? -1.0f : 1.0f;
         n.pos = o.rev ? (double)st + w * (1.0f - frac) - 1.0 : (double)st + frac * w;
         n.rate = semis(o.pitch);
@@ -148,17 +154,23 @@ public:
     // an effect on what already sounds (a step that starts nothing)
     void fxNow(int fx, float stepLen) { if (v[cur].on && !v[cur].fading) applyFx(v[cur], fx, stepLen); }
     void stop() { for (Voice& x : v) if (x.on) { x.fade = 1.0f; x.fading = true; } }
+    // BREAK MIX's levels (kick, snare, hat slices), reached over ~80 ms
+    void setRoleGains(float k, float sn, float h) { roleT[0] = k; roleT[1] = sn; roleT[2] = h; }
+    float roleGain(int r) const { return roleG[r]; }
     // adds into l, r
     void render(float* l, float* r, int n, float gain) {
         if (!br || br->len() == 0) return;
         const SincBank& sb = SincBank::get();
         double bl = (double)br->len();
         int len = br->len();
+        const float rk = 1.0f - std::exp(-1.0f / (0.025f * fs));
         for (int i = 0; i < n; ++i) {
+            for (int r = 0; r < 3; ++r) roleG[r] += (roleT[r] - roleG[r]) * rk;
             float a = 0, b = 0;
             for (Voice& x : v) {
                 if (!x.on) continue;
                 float g = x.gain;
+                if (x.role) g *= roleG[x.role - 1];
                 if (x.fading) {
                     x.fade -= 1.0f / (0.003f * fs);
                     if (x.fade <= 0) { x.on = false; continue; }
@@ -191,6 +203,7 @@ private:
         double pos = 0;
         float fade = 0, in = 0, gain = 1, dir = 1, rate = 1, rateD = 0, rateM = 1;
         int slice = 0, gate = 0, rampLeft = 0;
+        uint8_t role = 0;   // 1 kick, 2 snare, 3 hat: the BREAK MIX level it takes; 0 none
     };
     static void applyFx(Voice& x, int fx, float stepLen) {
         float L = std::max(stepLen, 64.0f);
@@ -206,7 +219,7 @@ private:
         }
     }
     const Break* br = nullptr;
-    float fs = 44100;
+    float fs = 44100, roleT[3] = {1, 1, 1}, roleG[3] = {1, 1, 1};
     double speed = 1;
     Voice v[2];
     int cur = 0;

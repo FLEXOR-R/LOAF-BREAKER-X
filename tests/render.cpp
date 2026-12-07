@@ -377,6 +377,37 @@ int main(int argc, char** argv) {
         CHECK(withH > withoutH + 15, "HARMONICS added nothing");
     }
 
+    // BREAK MIX: the break's snares +12 dB (ALWAYS), its kicks untouched; WITH KICK does nothing once the kicks are
+    // killed; ON 5+13 only the snares on the 5th and 13th 16ths; a level at its bottom silences its role
+    {
+        auto energy = [&](const char* bs, const char* bk, float snDb, int active, bool kill, float kDb = 0) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
+            p.pick = PK_FIRST;
+            lane(p, L_BREAK, "________________"); lane(p, L_BS, bs); lane(p, L_BK, bk);
+            g->queue.push(0, p); g->wantBreak.store(&br[0]);
+            MixParams m = quiet; m.master = 0.15f; m.bmSnare = snDb; m.bmKick = kDb; m.bmActive = active; g->setMix(m);   // (under the limiter)
+            g->killKick.store(kill);
+            std::vector<float> L = run(*g, host, fs, (int)(per * 16));
+            double e = 0; for (size_t i = (size_t)(per * 0.5); i < L.size(); ++i) e += (double)L[i] * L[i];
+            return e;
+        };
+        const char* sn = "....x.......x...";
+        const char* none = "................";
+        double flat = energy(sn, none, 0, BM_ALWAYS, false), up = energy(sn, none, 12, BM_ALWAYS, false);
+        double kFlat = energy(none, "x...............", 0, BM_ALWAYS, false), kSn = energy(none, "x...............", 12, BM_ALWAYS, false);
+        double killed = energy(sn, none, 12, BM_WITH_KICK, true), offSn = energy(sn, none, -30, BM_ALWAYS, false);
+        double s513 = energy("....x...", none, 12, BM_ON_5_13, false), s6 = energy("......x.", none, 12, BM_ON_5_13, false);
+        double s513f = energy("....x...", none, 0, BM_ON_5_13, false), s6f = energy("......x.", none, 0, BM_ON_5_13, false);
+        auto db = [](double a, double b) { return (float)(10 * std::log10(a / b)); };
+        std::printf("BREAK MIX: snares +12 dB heard %+.1f dB, a kick slice %+.1f dB; WITH KICK, kicks killed %+.1f dB; ON 5+13 the 5th %+.1f, the 7th %+.1f; off %s\n",
+                    db(up, flat), db(kSn, kFlat), db(killed, flat), db(s513, s513f), db(s6, s6f), offSn < flat * 1e-4 ? "silent" : "heard");
+        CHECK(std::fabs(db(up, flat) - 12) < 1.5f && std::fabs(db(kSn, kFlat)) < 0.3f, "BREAK MIX's snare level isn't its own");
+        CHECK(std::fabs(db(killed, flat)) < 0.3f, "WITH KICK acted with the kicks killed");
+        CHECK(db(s513, s513f) > 9 && std::fabs(db(s6, s6f)) < 0.3f, "ON 5+13 isn't on the 5th alone");
+        CHECK(offSn < flat * 1e-4, "a level at its bottom didn't silence its role");
+    }
+
     // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies
     {
         Kick k; k.prepare(fs);

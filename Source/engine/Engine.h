@@ -106,7 +106,16 @@ struct MixParams {
     float crossLen = 30;     // ms held down
     float crossRet = 40;     // ms back
     int crossOn = 0;         // 0 the break's snares, 1 the SNARE lane, 2 both, 3 any hit
+    // BREAK MIX: the break's own kicks, snares, hats louder or quieter (dB; -30 off), and when (BM_*)
+    float bmKick = 0, bmSnare = 0, bmHat = 0;
+    int bmActive = 0;
 };
+enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
+inline const char* bmActiveName(int i) {
+    static const char* N[BM_N] = {"OFF", "WITH KICK", "NO KICK", "ALWAYS", "ON KICK", "ON 5+13"};
+    return N[i < 0 || i >= BM_N ? 0 : i];
+}
+inline float bmGain(float db) { return db <= -29.9f ? 0.0f : std::pow(10.0f, db / 20.0f); }
 inline const char* crossOnName(int i) { static const char* N[4] = {"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}; return N[i & 3]; }
 
 class Engine {
@@ -178,6 +187,12 @@ public:
         double bpm = (tr.hostPlaying || tr.hostTempo) && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
         brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
+        {   // BREAK MIX: heard per its ACTIVE (ON 5+13: with the kicks, as the FM-1's)
+            bool kk = killKick.load(), on = mix.bmActive == BM_ALWAYS || mix.bmActive == BM_ON_KICK ||
+                                             ((mix.bmActive == BM_WITH_KICK || mix.bmActive == BM_ON_5_13) && !kk) || (mix.bmActive == BM_NO_KICK && kk);
+            if (on) brk.setRoleGains(bmGain(mix.bmKick), bmGain(mix.bmSnare), bmGain(mix.bmHat));
+            else brk.setRoleGains(1, 1, 1);
+        }
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         duckRel = 1.0f - std::exp(-1.0f / (std::max(5.0f, mix.duckRelMs) * 0.001f * fs));
         bool play = tr.hostPlaying || internalPlay.load();
@@ -392,6 +407,8 @@ private:
         o.gain = std::min(1.27f, (float)src->vel / 100.0f);
         o.fx = fx;
         o.stepLen = stepLen / (float)std::max<int>(1, src->rat);
+        if (mix.bmActive == BM_ON_KICK) o.mixRoles = P.at(L_KICK, ps).v && !killKick.load() ? (uint8_t)7 : (uint8_t)0;
+        else if (mix.bmActive == BM_ON_5_13) o.mixRoles = (uint8_t)(R_K | R_H | ((ps % 16 == 4 || ps % 16 == 12) ? R_S : 0));
         brk.play(sl, (float)frac, o);
         if (atStart) crossBreak(sl);
         if (atStart)

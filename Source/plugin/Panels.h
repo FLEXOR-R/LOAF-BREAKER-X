@@ -157,6 +157,18 @@ private:
     std::vector<float> lufs, gr;   // a point every 100 ms
 };
 
+// BREAK MIX: the break drawn, each slice in its role's colour at the level BREAK MIX gives it
+class BreakMixView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+private:
+    juce::int64 signature() override;
+    const lbx::Break* shown = nullptr;
+    std::vector<float> lo, hi;
+    int shownW = 0;
+};
+
 // a drum drawn (the synthesis or its sample)
 class DrumPreview : public Curve {
 public:
