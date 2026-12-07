@@ -171,7 +171,9 @@ private:
     void chooseFile(std::function<void(const juce::File&)> then);
     void presetMenu();
     void laneMenu(int lane);
-    void padMenu(int i);
+public:
+    void padMenu(int i);   // a black key's menu (also the KEYS window's cards)
+private:
     void padLook();   // each black key's name and colour, from its function
     Processor& proc;
     Look look;

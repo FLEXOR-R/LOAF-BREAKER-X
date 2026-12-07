@@ -197,6 +197,23 @@ private:
 // an FX slot's knob values as the effect reads them (1.4 s, 1/8, 1.2 kHz ...)
 juce::String fxValueText(int type, int knob, float v);
 
+// the BLACK KEYS: twelve cards, each its key's function drawn (a roll's rhythm, a filter where it is now, an envelope,
+// echoes, the kicks it adds, a shape's curve), lit while on; a click plays the key, a right click its menu
+class KeysView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+private:
+    juce::int64 signature() override;
+    juce::Rectangle<float> card(int i) const;
+    int at(juce::Point<float>) const;
+    int down = -1;
+};
+// one function's picture in r (KeysView's cards)
+void drawPadFn(juce::Graphics&, juce::Rectangle<float> r, int fn, Processor&, bool on);
+
 // BUILD and DROP over time: its bars, the rolls' parts (1/8 1/16 1/32), RISE climbing, the GAP, the DROP; where it is
 class BuildView : public Curve {
 public:

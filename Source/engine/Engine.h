@@ -202,7 +202,11 @@ public:
     std::atomic<int> patStep{-1}, patternNow{0};
     // each pattern's own break and SPLIT's B (nullptr: the BREAK selector's, none), from the processor each block
     std::atomic<const Break*> patA[kPatterns], patB[kPatterns];
-    Engine() { for (int i = 0; i < kPatterns; ++i) { patA[i].store(nullptr); patB[i].store(nullptr); } }
+    std::atomic<float> arpSweep[AX_N], arpAmt[AX_N];   // the ARP's effects as they are (the KEYS window)
+    Engine() {
+        for (int i = 0; i < kPatterns; ++i) { patA[i].store(nullptr); patB[i].store(nullptr); }
+        for (int a = 0; a < AX_N; ++a) { arpSweep[a].store(0); arpAmt[a].store(0); }
+    }
     std::atomic<long> chaosLoops{0};      // the break lane's loops so far (CHAOS's EVOLVE; the window reads it)
     std::atomic<bool> buildAsk{false};    // the window's BUILD (a key's press does the same): armed, or called off when armed
     std::atomic<bool> shredNow{false};    // a SHRED fill playing (the key's light)
@@ -675,6 +679,7 @@ private:
         }
         // the ARP's effects on the break (RISE DIVE RADIO JET PAN BOOM), as their keys hold them
         arp.run(bufL.data() + i, bufR.data() + i, m, arpOn, per, pos);
+        for (int a = 0; a < AX_N; ++a) { arpSweep[a].store(arp.sweepOf(a)); arpAmt[a].store(arp.amtOf(a)); }
         // DUB: the break thrown into the echo (3/16) while held, its tail ringing on
         dub.run(bufL.data() + i, bufR.data() + i, m, dubNow ? 1.0f : 0.0f, (float)(3.0 / per));
     }

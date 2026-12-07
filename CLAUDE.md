@@ -48,7 +48,7 @@ petite fenêtre flottante avec le graphique ... à un clic près d'ouvrir des fe
 les courbes ... une section kick plus détaillée ... c'est pas obligé d'être sur le même rangement que le firmware ... je
 suis beaucoup moins limité, donc il faut repenser le truc"): Source/plugin/Panels.* `FloatPanel` (dragged by its
 title, its cross closes it; Main::openPanel(id) toggles, `floats`, a Chip lit while open), `makePanel` ids kick preeq
-kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt fx build (MasterView: the short-term loudness and the limiter's
+kickeq disto sub cross duck filter snare hat clap master brkmix chaos sculpt fx build keys (MasterView: the short-term loudness and the limiter's
 reduction over 30 s, sampled by its own timer; the levels). Curves drawn from the sound's own maths: EqCurve (BiquadT::magDb of
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
@@ -74,6 +74,14 @@ The black keys (7 Dec 2026, the FM-1's BKF_*, rethought): Engine.h `PadFn` (PF_R
 (Dsp.h DubDelay, 3/16, crossed), BMX (BREAK MIX as ALWAYS), X2 X4 TRI (the kicks: odd steps, every step, 8th-note
 triplets from the next beat), and the edges: HLF (the voice playing runs on at 0.5, the steps quiet: `breakHeld`, as the
 firmware's 7 Dec fix), VNL (down to 0 over a beat, back in 80 ms), FRZ (the place taken, played again every half 16th).
+A picture for each effect (7 Dec 2026, FLEXOR: "chaque effet puisse avoir un visuel ... quand c'est pertinent"): the
+window `keys` (KeysView, SEE THEM under BLACK KEYS): the twelve keys as cards, `drawPadFn` each function's picture (the
+rolls' ticks, REV / HLF / FRZ where the break reads, VNL's speed, GAT / CHOP / PUMP / KBR their gain, DUB's echoes, RND,
+X2 / X4 / TRI's kicks, BMX's levels, CHS, BLD, SHR's fill, RISE / DIVE their filter now (Engine `arpSweep` / `arpAmt`)
+and where it goes, RADIO BOOM LO-FI JET their response, PAN, CRUSH / DIST their curve, RING); lit while on, a click
+plays, a right click Main::padMenu. The FILTER window draws DRUM FLT's curve too; the step editor draws a B.FX step
+(where the slice reads over its 16th). A new effect: its picture where it makes sense.
+
 The keys' settings (7 Dec 2026, the FM-1's held keys' knobs): MixParams rollStart (RS_GRID the step after, RS_NOW
 from `pos` at the press, RS_8TH / RS_BEAT: armed, the break holding, until ps % 2 / % 4), kbrMode (KB_CUT: brk.stop at
 the press and the steps silent, `kbCut`; KB_FADE: `kbG` down over a quarter bar, the break running on, back in 5 ms),

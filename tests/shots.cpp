@@ -78,7 +78,8 @@ int main(int argc, char** argv) {
 
     // 3 a step's settings (a right click): B.SNARE's x4, a HAT open, a BREAK slice
     for (auto [lane, step, pat, nm] : {std::tuple{lbx::L_BS, 24, 9, "03_step_bsnare"}, std::tuple{lbx::L_BREAK, 2, 9, "03_step_break"},
-                                       std::tuple{lbx::L_HAT, 31, 5, "03_step_hat"}}) {
+                                       std::tuple{lbx::L_HAT, 31, 5, "03_step_hat"}, std::tuple{lbx::L_BFX, 6, 15, "03_step_bfx"}}) {
+        if (lane == lbx::L_BFX) p->model[pat].s[lbx::L_BFX][step].v = lbx::BFX_TAPE;   // (a TAPE to draw)
         auto se = makeStepEditor(*p, pat, lane, step, [] {});
         se->setLookAndFeel(&ed->content().getLookAndFeel());
         shoot(*se, nm);
@@ -146,7 +147,7 @@ int main(int argc, char** argv) {
     p->engine.nextPattern.store(7);
     play(*p, head, 6.0);   // (the pattern before, 4 bars, plays out first)
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx", "build"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx", "build", "keys"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});

@@ -79,7 +79,8 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
   X2 CHS KIL KBR to start; the keys as the FM-1's FLEXOR LAYOUT). A key's right click has its function's settings: when the rolls start (the next 16th, at
   once, the next 8th, the next beat), KILL BREAK's CUT or FADE, KIL's LINK to an FX slot (off while the kicks are
   killed, or on only then: the break's bass kept when the kicks go); MIDI notes 16-27 hold keys
-  1-12 from the DAW. With the break's DJ filter and the DUCK.
+  1-12 from the DAW. SEE THEM (under BLACK KEYS) opens the twelve as cards, each its function drawn live (a roll's
+  rhythm, RISE's filter where it is, an envelope, the echoes, the kicks it adds), a click plays it, a right click its job. With the break's DJ filter and the DUCK.
 - **Clean at any speed**: breaks are read through a windowed sinc whose cutoff follows the speed (sped up or pitched
   up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a
   look-ahead limiter (no clipping), its latency told to the DAW; KICK, DRUMS and BREAK on outputs of their own.

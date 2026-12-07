@@ -318,7 +318,7 @@ public:
         } else if (L == lbx::L_BFX) {
             for (int f = 0; f < lbx::BFX_N; ++f) what.addItem(f ? lbx::bfxName(f) : "NONE", f + 1);
             what.setSelectedId(s.v + 1, dontSendNotification);
-            what.onChange = [this] { st().v = (uint8_t)(what.getSelectedId() - 1); onChange(); };
+            what.onChange = [this] { st().v = (uint8_t)(what.getSelectedId() - 1); onChange(); repaint(); };
             addAndMakeVisible(what);
         } else {
             on.setButtonText("ON");
@@ -358,7 +358,41 @@ public:
         chance.updateText();
         int rows = (what.isVisible() || L == lbx::L_BFX || L == lbx::L_BREAK ? 34 : 0) + (on.isVisible() || flag.isVisible() ? 32 : 0);
         int sliders = L == lbx::L_BFX ? 1 : 4;
-        setSize(300, 32 + rows + sliders * 32 + 8);
+        setSize(300, 32 + rows + sliders * 32 + 8 + (L == lbx::L_BFX ? 84 : 0));
+    }
+    // B.FX: where the slice reads over its 16th with the effect (bright) and without (faint)
+    void paintFx(Graphics& g, Rectangle<float> a) {
+        g.setColour(th::bg);
+        g.fillRoundedRectangle(a, 4);
+        a = a.reduced(8, 6);
+        int f = st().v;
+        auto read = [f](double t) -> double {   // t 0..1 through the step: where in the slice (0..1, 2 = twice as far)
+            switch (f) {
+            case lbx::BFX_REV: return 1 - t;
+            case lbx::BFX_TAPE: return t - 0.5 * t * t;               // the speed down to a stop
+            case lbx::BFX_OCTUP: return 2 * t;
+            case lbx::BFX_OCTDN: return 0.5 * t;
+            case lbx::BFX_CUT: return t < 0.25 ? t : -1;             // cut a quarter in
+            case lbx::BFX_RISE: return (std::exp2(t) - 1) / std::log(2.0);   // up an octave over the step
+            case lbx::BFX_DIVE: return (1 - std::exp2(-t)) / std::log(2.0);  // down an octave
+            default: return t;
+            }
+        };
+        g.setColour(th::line);
+        g.drawLine(a.getX(), a.getBottom(), a.getRight(), a.getBottom() - a.getHeight() * 0.5f, 1);
+        Path p;
+        bool started = false;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            double v = read(x / (double)a.getWidth());
+            if (v < 0) { started = false; continue; }
+            float y = a.getBottom() - a.getHeight() * 0.5f * (float)jlimit(0.0, 2.0, v);
+            if (!started) { p.startNewSubPath(a.getX() + (float)x, y); started = true; } else p.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(th::fx);
+        g.strokePath(p, PathStrokeType(2));
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("WHERE THE SLICE READS OVER ITS 16TH", a.toNearestInt(), Justification::topLeft, false);
     }
     void paint(Graphics& g) override {
         g.fillAll(th::panel);
@@ -369,6 +403,7 @@ public:
         g.setFont(th::font(13, 1));
         for (auto* c : {&vel, &pitch, &rat, &chance})
             if (c->isVisible()) g.drawText(c->getName(), 12, c->getY(), 70, c->getHeight(), Justification::centredLeft);
+        if (L == lbx::L_BFX) paintFx(g, Rectangle<float>(12.0f, (float)getHeight() - 86, (float)getWidth() - 24, 78));
     }
     void resized() override {
         int y = 32;
@@ -849,6 +884,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     chip("sculpt", "SCULPT", th::kick);
     chip("fx", "FX", th::fx);
     chip("build", "BUILD", th::kick);
+    chip("keys", "SEE THEM", th::snare);   // (16: the KEYS window, under the BLACK KEYS label)
     {   // FM-1: the machine as VST-X's controller (its CONTROLLER mode); lit while it answers
         auto* c = chips.add(new Chip());
         c->text = "FM-1"; c->col = th::hat;
@@ -1192,7 +1228,7 @@ void Main::resized() {
     const int X = 16, R = Editor::W - 16;
     // the header
     presets.setBounds(636, 14, 96, 38);
-    chips[15]->setBounds(556, 18, 72, 30);   // FM-1
+    chips[16]->setBounds(556, 18, 72, 30);   // FM-1
     play.setBounds(740, 14, 84, 38);
     tempo.setBounds(832, 12, 104, 42);
     dawSel.setBounds(944, 14, 160, 38);
@@ -1226,6 +1262,7 @@ void Main::resized() {
     // the live row
     int py = 288 + lbx::L_N * SeqGrid::laneH + SeqGrid::gap + 8, px = X + SeqGrid::labelW;
     for (int i = 0; i < pads.size(); ++i) pads[i]->setBounds(px + i * 62, py, 58, 40);
+    chips[15]->setBounds(16, py + 19, 100, 21);   // SEE THEM: the KEYS window
     int fx0 = px + pads.size() * 62 + 90;
     filter.setBounds(fx0, py, R - fx0 - 76, 40);
     chips[8]->setBounds(R - 68, py + 6, 68, 28);
@@ -1349,9 +1386,7 @@ void Main::paint(Graphics& g) {
     int py = pads[0]->getY();
     g.setColour(th::dim);
     g.setFont(th::font(13, 2));
-    g.drawText("BLACK KEYS", 16, py, 140, 22, Justification::bottomLeft, false);
-    g.setFont(th::font(11, 1));
-    g.drawText("RIGHT CLICK: ITS JOB", 16, py + 22, 140, 16, Justification::topLeft, false);
+    g.drawText("BLACK KEYS", 16, py - 2, 140, 20, Justification::bottomLeft, false);
     g.setFont(th::font(13, 2));
     auto fr = filter.getBounds();
     g.drawText("BREAK FILTER", fr.getX() - 84, fr.getY(), 82, 40, Justification::centredLeft, false);
@@ -1471,8 +1506,8 @@ void Main::filesDropped(const StringArray& files, int x, int y) {
 void Main::timerCallback() {
     {   // FM-1: off, waiting for the machine (its MIDI not routed yet, or not plugged), or there
         bool on = proc.params.getRawParameterValue("fm1")->load() > 0.5f, there = proc.fm1Linked.load();
-        chips[15]->text = !on ? "FM-1" : there ? "FM-1 ON" : "FM-1 ...";
-        chips[15]->col = there ? th::hat : th::dim;
+        chips[16]->text = !on ? "FM-1" : there ? "FM-1 ON" : "FM-1 ...";
+        chips[16]->col = there ? th::hat : th::dim;
     }
     undoB.setEnabled(proc.canUndo());
     redoB.setEnabled(proc.canRedo());

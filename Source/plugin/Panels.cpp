@@ -392,7 +392,7 @@ void SubCurve::mouseDrag(const MouseEvent& e) {
 int64 GainCurve::signature() {
     if (what == CROSS) return sig(proc, {"x_amt", "x_len", "x_ret", "x_on"}) + proc.engine.crossHits.load();
     if (what == DUCK) return sig(proc, {"duck", "duck_rel"});
-    return sig(proc, {"b_filter", "b_reso"});
+    return sig(proc, {"b_filter", "b_reso", "d_filter"});
 }
 void GainCurve::paint(Graphics& g) {
     auto full = getLocalBounds().toFloat();
@@ -411,8 +411,26 @@ void GainCurve::paint(Graphics& g) {
         }
         g.setColour(th::accent);
         g.strokePath(p, PathStrokeType(2.2f));
+        {   // DRUM FLT, the drums' (Q 0.8), in the hats' colour
+            float df = pnl::get(proc, "d_filter"), da = std::abs(df);
+            double dhz = df < 0 ? 20000.0 * std::pow(0.005, da) : 20.0 * std::pow(150.0, da);
+            lbx::BiquadD dq;
+            if (df < 0) dq.lowpass(48000, dhz, 0.8); else dq.highpass(48000, dhz, 0.8);
+            Path d2;
+            for (int i = 0; i <= (int)r.getWidth(); ++i) {
+                double fr = xf(r, r.getX() + (float)i), db = da < 0.02f ? 0.0 : dq.magDb(fr, 48000);
+                float y = r.getCentreY() - (float)jlimit(-24.0, 24.0, db) / 24.0f * r.getHeight() * 0.5f;
+                if (i == 0) d2.startNewSubPath(r.getX(), y); else d2.lineTo(r.getX() + (float)i, y);
+            }
+            g.setColour(th::hat.withAlpha(0.85f));
+            g.strokePath(d2, PathStrokeType(1.6f, PathStrokeType::curved), AffineTransform());
+            g.setFont(th::font(12, 2));
+            g.drawText("DRUMS: " + (da < 0.02f ? String("OPEN") : String(df < 0 ? "LOW PASS " : "HIGH PASS ") + hz(dhz) + " Hz"),
+                       r.reduced(6, 20), Justification::topLeft, false);
+            g.setColour(th::accent);
+        }
         g.setFont(th::font(13, 2));
-        g.drawText(std::abs(f) < 0.02f ? String("OPEN") : String(f < 0 ? "LOW PASS " : "HIGH PASS ") + hz(hzc) + " Hz", r.reduced(6, 4), Justification::topLeft, false);
+        g.drawText(String("BREAK: ") + (std::abs(f) < 0.02f ? String("OPEN") : String(f < 0 ? "LOW PASS " : "HIGH PASS ") + hz(hzc) + " Hz"), r.reduced(6, 4), Justification::topLeft, false);
         g.setColour(th::dim);
         g.setFont(th::font(11, 1));
         g.drawText("DRAG: LEFT LOW PASS, RIGHT HIGH PASS", r.reduced(6, 4), Justification::topRight, false);
@@ -846,6 +864,278 @@ void FxPic::paint(Graphics& g) {
         g.setFont(th::font(14, 1));
         g.drawText("EMPTY  -  PICK AN EFFECT", a.toNearestInt(), Justification::centred, false);
     }
+}
+
+// ---- the BLACK KEYS ----
+
+static Colour fnCol(int f) {
+    using namespace lbx;
+    if (f == PF_R8 || f == PF_R16 || f == PF_R32) return th::accent;
+    if (f == PF_KIL || f == PF_X2 || f == PF_X4 || f == PF_TRI || f == PF_BLD) return th::kick;
+    if (f == PF_BMX || f == PF_CHS || f == PF_SHR) return th::snare;
+    if (f >= PF_RISE && f <= PF_BOOM) return th::fx;
+    if (f >= PF_CRUSH && f <= PF_PUMP) return th::fx;
+    if (f == PF_NONE) return th::dim;
+    return th::hat;
+}
+// a filter's response (12 dB kinds, a peak) on a log axis, for the cards
+static void respCurve(Graphics& g, Rectangle<float> r, std::function<double(double)> db, Colour c, float range = 24) {
+    Path p;
+    for (int x = 0; x <= (int)r.getWidth(); ++x) {
+        double f = 20.0 * std::pow(1000.0, x / (double)r.getWidth());
+        float y = r.getCentreY() - (float)jlimit(-(double)range, (double)range, db(f)) / range * r.getHeight() * 0.5f;
+        if (x == 0) p.startNewSubPath(r.getX(), y); else p.lineTo(r.getX() + (float)x, y);
+    }
+    g.setColour(th::line);
+    g.drawHorizontalLine((int)r.getCentreY(), r.getX(), r.getRight());
+    g.setColour(c);
+    g.strokePath(p, PathStrokeType(2));
+}
+static double lp12(double f, double fc, double q) { double w = f / fc; return 20 * std::log10(1.0 / std::sqrt((1 - w * w) * (1 - w * w) + (w / q) * (w / q))); }
+static double hp12(double f, double fc, double q) { double w = f / fc; return 20 * std::log10(w * w / std::sqrt((1 - w * w) * (1 - w * w) + (w / q) * (w / q))); }
+void drawPadFn(Graphics& g, Rectangle<float> r, int fn, Processor& p, bool on) {
+    using namespace lbx;
+    Colour c = fnCol(fn).withAlpha(on ? 1.0f : 0.75f);
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 4);
+    auto a = r.reduced(6, 6);
+    // a bar of 16ths: its beats as lines
+    auto grid = [&](int steps) {
+        g.setColour(th::line);
+        for (int k = 0; k <= steps; k += 4) g.drawVerticalLine((int)(a.getX() + a.getWidth() * k / steps), a.getY(), a.getBottom());
+    };
+    auto ticks = [&](double every16, int steps, float h = 0.7f) {   // hits every N 16ths over `steps`
+        grid(steps);
+        g.setColour(c);
+        for (double t = 0; t < steps - 1e-9; t += every16) {
+            float x = a.getX() + a.getWidth() * (float)(t / steps);
+            g.fillRect(x, a.getBottom() - a.getHeight() * h, 2.0f, a.getHeight() * h);
+        }
+    };
+    auto envelope = [&](std::function<float(double)> gain, int steps) {   // a gain over `steps` 16ths
+        grid(steps);
+        Path q;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            float v = gain(steps * x / (double)a.getWidth());
+            float y = a.getBottom() - a.getHeight() * v;
+            if (x == 0) q.startNewSubPath(a.getX(), y); else q.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(c); g.strokePath(q, PathStrokeType(2));
+    };
+    auto shape = [&](std::function<double(double)> f) {   // out against in
+        Path q;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            double in = -1 + 2.0 * x / a.getWidth(), out = f(in);
+            float y = a.getCentreY() - (float)jlimit(-1.1, 1.1, out) * a.getHeight() * 0.45f;
+            if (x == 0) q.startNewSubPath(a.getX(), y); else q.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(th::line); g.drawLine(a.getX(), a.getBottom(), a.getRight(), a.getY(), 1);
+        g.setColour(c); g.strokePath(q, PathStrokeType(2));
+    };
+    auto ramp = [&](std::function<double(double)> where, int steps) {   // where the break reads, step by step (a ramp: as recorded)
+        grid(steps);
+        Path q;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            double t = steps * x / (double)a.getWidth(), w = where(t);
+            float y = a.getBottom() - a.getHeight() * (float)jlimit(0.0, 1.0, w / steps);
+            if (x == 0) q.startNewSubPath(a.getX(), y); else q.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(th::dim.withAlpha(0.5f)); g.drawLine(a.getX(), a.getBottom(), a.getRight(), a.getY(), 1);
+        g.setColour(c); g.strokePath(q, PathStrokeType(2));
+    };
+    float sw[AX_N], am[AX_N];
+    for (int k = 0; k < AX_N; ++k) { sw[k] = p.engine.arpSweep[k].load(); am[k] = p.engine.arpAmt[k].load(); }
+    double fsr = 48000.0;
+    switch (fn) {
+    case PF_R8: ticks(2, 16); break;
+    case PF_R16: ticks(1, 16); break;
+    case PF_R32: ticks(0.5, 16); break;
+    case PF_REV: ramp([](double t) { double s = std::floor(t); return s + 1 - (t - s); }, 8); break;
+    case PF_HLF: ramp([](double t) { return 2 + 0.5 * (t - 2) * (t > 2); }, 8); break;
+    case PF_FRZ: ramp([](double t) { return t < 2 ? t : 2 + std::fmod(t - 2, 0.5); }, 8); break;
+    case PF_VNL: envelope([](double t) { return t < 4 ? 0.85f : (float)std::max(0.0, 0.85 * (1.0 - (t - 4) / 4.0)); }, 16);   // the speed: down to a stop over a beat
+        g.setColour(th::dim); g.drawText("SPEED", a.toNearestInt(), Justification::topRight, false); break;
+    case PF_GAT: envelope([](double t) { return std::fmod(t, 1.0) < 0.5 ? 0.85f : 0.05f; }, 8); break;
+    case PF_CHOP: envelope([](double t) { return std::fmod(t * 2, 2.0) < 1.0 ? 0.85f : 0.05f; }, 8); break;
+    case PF_PUMP: envelope([](double t) { double b = std::fmod(t, 4.0) / 4.0; return 0.9f - 0.8f * (float)std::exp(-b / 0.22); }, 16); break;
+    case PF_DUB: {   // a slice, its echoes 3/16 apart, side to side
+        grid(16);
+        float lv = 1;
+        for (int e = 0; e < 6; ++e) {
+            float x = a.getX() + a.getWidth() * (3.0f * e / 16.0f), h = a.getHeight() * 0.45f * lv;
+            g.setColour(c);
+            if (e % 2) g.fillRect(x, a.getCentreY(), 3.0f, h); else g.fillRect(x, a.getCentreY() - h, 3.0f, h);
+            lv *= 0.55f;
+        }
+        break;
+    }
+    case PF_RND: {   // slices shuffled
+        static const int S[8] = {5, 1, 7, 2, 6, 0, 3, 4};
+        grid(8);
+        g.setColour(c);
+        for (int k = 0; k < 8; ++k) {
+            float x0 = a.getX() + a.getWidth() * k / 8.0f, w = a.getWidth() / 8.0f;
+            float y = a.getBottom() - a.getHeight() * (S[k] + 1) / 8.0f;
+            g.drawLine(x0 + 2, y + a.getHeight() / 8.0f, x0 + w - 2, y, 2);
+        }
+        break;
+    }
+    case PF_KIL: case PF_X2: case PF_X4: case PF_TRI: {   // the kicks over a bar (KIL: none)
+        grid(16);
+        std::vector<double> hits;
+        if (fn == PF_X2) for (int k = 0; k < 16; k += 2) hits.push_back(k);
+        else if (fn == PF_X4) for (int k = 0; k < 16; ++k) hits.push_back(k);
+        else if (fn == PF_TRI) for (double t = 0; t < 16; t += 4.0 / 3.0) hits.push_back(t);
+        g.setColour(c);
+        for (double t : hits) g.fillEllipse(a.getX() + a.getWidth() * (float)(t / 16) - 3, a.getCentreY() - 6, 9, 12);
+        if (fn == PF_KIL) {
+            g.setColour(th::kick.withAlpha(0.5f)); g.drawLine(a.getX(), a.getBottom(), a.getRight(), a.getY(), 3);
+            g.setColour(th::ink); g.drawText("THE KICKS OUT", a.toNearestInt().removeFromTop(18), Justification::centred, false);
+        }
+        break;
+    }
+    case PF_KBR: {
+        bool fade = (int)pnl::get(p, "kbr_mode") == 1;
+        envelope([fade](double t) { return t < 4 ? 0.85f : fade ? (float)std::max(0.0, 0.85 - (t - 4) / 4 * 0.85) : 0.0f; }, 16);
+        g.setColour(th::dim); g.drawText(fade ? "FADE" : "CUT", a.toNearestInt(), Justification::topRight, false);
+        break;
+    }
+    case PF_BMX: {   // the break's kicks, snares, hats at BREAK MIX's levels
+        const char* id[3] = {"bm_kick", "bm_snare", "bm_hat"};
+        const Colour col[3] = {th::kick, th::snare, th::hat};
+        for (int k = 0; k < 3; ++k) {
+            float v = jlimit(0.0f, 1.0f, (pnl::get(p, id[k]) + 30.0f) / 42.0f);
+            auto b = Rectangle<float>(a.getX() + a.getWidth() * k / 3.0f + 4, a.getBottom() - a.getHeight() * v, a.getWidth() / 3.0f - 8, a.getHeight() * v);
+            g.setColour(col[k].withAlpha(on ? 1.0f : 0.6f)); g.fillRect(b);
+        }
+        break;
+    }
+    case PF_CHS: {   // CHAOS: some steps changed (its AMOUNT's share)
+        float amt = jmax(0.4f, pnl::get(p, "c_amt"));
+        for (int k = 0; k < 16; ++k) {
+            uint32_t h = (uint32_t)k * 2654435761u ^ (uint32_t)pnl::get(p, "c_seed") * 40503u;
+            bool ch = (float)((h >> 8) & 1023) / 1024.0f < amt;
+            auto b = Rectangle<float>(a.getX() + a.getWidth() * k / 16.0f, a.getCentreY() - 8, a.getWidth() / 16.0f - 2, 16);
+            g.setColour(ch ? c : th::panel2); g.fillRect(b);
+        }
+        break;
+    }
+    case PF_BLD: {   // the rolls faster, then the gap, the drop
+        grid(16);
+        g.setColour(c);
+        for (double t = 0; t < 8; t += 2) g.fillRect(a.getX() + a.getWidth() * (float)(t / 16), a.getBottom() - a.getHeight() * 0.5f, 2.0f, a.getHeight() * 0.5f);
+        for (double t = 8; t < 12; t += 1) g.fillRect(a.getX() + a.getWidth() * (float)(t / 16), a.getBottom() - a.getHeight() * 0.6f, 2.0f, a.getHeight() * 0.6f);
+        for (double t = 12; t < 14; t += 0.5) g.fillRect(a.getX() + a.getWidth() * (float)(t / 16), a.getBottom() - a.getHeight() * 0.7f, 2.0f, a.getHeight() * 0.7f);
+        g.setColour(th::kick); g.fillRect(a.getRight() - 3, a.getY(), 3.0f, a.getHeight());
+        break;
+    }
+    case PF_SHR: {   // the bar's end filled
+        int L = shredSteps((int)pnl::get(p, "shr_len"));
+        grid(16);
+        g.setColour(c.withAlpha(0.35f)); g.fillRect(a.getX() + a.getWidth() * (16 - L) / 16.0f, a.getY(), a.getWidth() * L / 16.0f, a.getHeight());
+        g.setColour(c); g.drawText(shredName((int)pnl::get(p, "shr_move")), a.toNearestInt(), Justification::centredLeft, false);
+        break;
+    }
+    case PF_RISE: case PF_DIVE: {   // where the sweep goes (faint, a bar held) and where it is now
+        bool rise = fn == PF_RISE;
+        auto at2 = [rise](double s2) { return rise ? 20.0 * std::pow(100.0, s2) : 20000.0 * std::pow(0.01, s2); };
+        auto curve = [rise](double hz) { return [rise, hz](double f) { return rise ? hp12(f, hz, 1.4) : lp12(f, hz, 1.2); }; };
+        respCurve(g, a, curve(at2(1.0)), th::dim.withAlpha(0.6f));
+        respCurve(g, a, curve(at2(sw[rise ? AX_RISE : AX_DIVE])), c);
+        g.setColour(th::dim); g.setFont(th::font(10, 1));
+        g.drawText(rise ? "UP OVER A BAR HELD" : "DOWN OVER A BAR HELD", a.toNearestInt(), Justification::bottomRight, false);
+        break;
+    }
+    case PF_RADIO: respCurve(g, a, [](double f) { double w = f / 1200.0, d = w - 1 / w; return 2 * 20 * std::log10(1.0 / std::sqrt(1 + d * d)); }, c); break;
+    case PF_BOOM: respCurve(g, a, [](double f) { return 9.0 / (1 + std::pow(f / 110.0, 2)); }, c); break;
+    case PF_JET: respCurve(g, a, [&](double f) { double d = 0.0005 + 0.0055 * (0.5 - 0.5 * std::cos(6.2831853 * sw[AX_JET])); return 20 * std::log10(std::fabs(1 + 0.5 * std::cos(6.2831853 * f * d)) + 1e-3); }, c, 12); break;
+    case PF_PAN: {
+        Path q, q2;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            float t = 4 * 6.2831853f * x / a.getWidth(), v = 0.85f * std::sin(t);
+            float yl = a.getCentreY() - a.getHeight() * 0.45f * (1 - std::max(0.0f, v)), yr = a.getCentreY() + a.getHeight() * 0.45f * (1 + std::min(0.0f, v));
+            if (x == 0) { q.startNewSubPath(a.getX(), yl); q2.startNewSubPath(a.getX(), yr); } else { q.lineTo(a.getX() + (float)x, yl); q2.lineTo(a.getX() + (float)x, yr); }
+        }
+        g.setColour(c); g.strokePath(q, PathStrokeType(2)); g.setColour(th::hat); g.strokePath(q2, PathStrokeType(2));
+        g.setColour(th::dim); g.drawText("L", a.toNearestInt(), Justification::topLeft, false); g.drawText("R", a.toNearestInt(), Justification::bottomLeft, false);
+        break;
+    }
+    case PF_LOFI: respCurve(g, a, [](double f) { return hp12(f, 140, 0.707) + lp12(f, 3400, 0.9); }, c); break;
+    case PF_CRUSH: shape([](double x) { const double q = 6; double u = x * q; return (u - std::sin(6.283185307179586 * u) / 6.283185307179586) / q; }); break;
+    case PF_DIST: shape([](double x) { return 0.75 * std::tanh(5 * x) / 0.75; }); break;
+    case PF_RING: {
+        Path q;
+        for (int x = 0; x <= (int)a.getWidth(); ++x) {
+            float t = (float)x / a.getWidth(), v = std::sin(6.2831853f * 3 * t) * std::sin(6.2831853f * 17 * t);
+            float y = a.getCentreY() - v * a.getHeight() * 0.45f;
+            if (x == 0) q.startNewSubPath(a.getX(), y); else q.lineTo(a.getX() + (float)x, y);
+        }
+        g.setColour(c); g.strokePath(q, PathStrokeType(1.5f));
+        break;
+    }
+    default:
+        g.setColour(th::dim);
+        g.drawText("NOTHING", a.toNearestInt(), Justification::centred, false);
+    }
+    ignoreUnused(fsr, am);
+}
+
+Rectangle<float> KeysView::card(int i) const {
+    float w = getWidth() / 6.0f, h = getHeight() / 2.0f;
+    return Rectangle<float>(w * (float)(i % 6), h * (float)(i / 6), w, h).reduced(4);
+}
+int KeysView::at(Point<float> q) const {
+    for (int i = 0; i < Processor::kPads; ++i) if (card(i).contains(q)) return i;
+    return -1;
+}
+int64 KeysView::signature() {
+    int64 h = (int64)proc.engine.liveNow.load() * 31;
+    for (int i = 0; i < Processor::kPads; ++i) h = h * 37 + proc.padFn[i].load() * 2 + (proc.padLatch[i] ? 1 : 0);
+    for (int a2 = 0; a2 < lbx::AX_N; ++a2) h = h * 7 + (int64)(proc.engine.arpSweep[a2].load() * 200);
+    return h + sig(proc, {"kbr_mode", "bm_kick", "bm_snare", "bm_hat", "c_amt", "c_seed", "shr_move", "shr_len", "r_start"}) + down;
+}
+void KeysView::paint(Graphics& g) {
+    uint32_t live = proc.engine.liveNow.load();
+    for (int i = 0; i < Processor::kPads; ++i) {
+        int f = proc.padFn[i].load();
+        bool on = f != lbx::PF_NONE && ((live & lbx::pfBit(f)) || proc.padIsOn(i) || (f == lbx::PF_BLD && proc.engine.buildNow.load() > 0));
+        auto r = card(i);
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(r, 6);
+        g.setColour(on ? fnCol(f) : th::line);
+        g.drawRoundedRectangle(r, 6, on ? 2.5f : 1.0f);
+        auto top = r.reduced(8, 4).removeFromTop(38);
+        g.setColour(fnCol(f));
+        g.setFont(th::font(20, 2));
+        g.drawText(lbx::padShort(f), top.removeFromLeft(top.getWidth() * 0.5f).toNearestInt(), Justification::centredLeft, false);
+        g.setColour(th::dim);
+        g.setFont(th::font(11, 1));
+        g.drawText("KEY " + String(i + 1) + "  -  NOTE " + String(16 + i), top.toNearestInt(), Justification::centredRight, false);
+        auto pic = r.reduced(8, 0).withTrimmedTop(42).withTrimmedBottom(26);
+        drawPadFn(g, pic, f, proc, on);
+        g.setColour(on ? th::ink : th::dim);
+        g.setFont(th::font(12, 1));
+        auto foot = r.reduced(10, 4).removeFromBottom(20);
+        if (proc.padLatch[i]) {   // LATCH: a press on, a press off
+            auto pill = foot.removeFromRight(46).reduced(0, 2);
+            g.setColour(th::line); g.drawRoundedRectangle(pill, 8, 1);
+            g.setColour(th::dim); g.setFont(th::font(10, 2)); g.drawText("LATCH", pill.toNearestInt(), Justification::centred, false);
+            g.setFont(th::font(12, 1));
+            g.setColour(on ? th::ink : th::dim);
+        }
+        g.drawText(lbx::padLong(f), foot.toNearestInt(), Justification::centredLeft, true);
+    }
+}
+void KeysView::mouseDown(const MouseEvent& e) {
+    int i = at(e.position);
+    if (i < 0) return;
+    if (e.mods.isPopupMenu()) { if (auto* m = findParentComponentOfClass<Main>()) m->padMenu(i); return; }
+    down = i;
+    proc.padSet(i, true);
+}
+void KeysView::mouseUp(const MouseEvent&) {
+    if (down >= 0) proc.padSet(down, false);
+    down = -1;
 }
 
 // ---- BUILD ----
@@ -1313,7 +1603,10 @@ Box* gainBox(Processor& p, GainCurve::What what, int w, int h) {
         on->text = [&p] { static const char* N[4] = {"OFF", "SNARES", "HATS", "SNARES + HATS"}; return String(N[jlimit(0, 3, (int)pnl::get(p, "duck_spare"))]); };
         on->step = [&p](int d, bool) { pnl::set(p, "duck_spare", (float)(((int)pnl::get(p, "duck_spare") + d + 4) % 4)); };
     }
-    else knobRow(*b, p, {{"b_filter", "FILTER", true}, {"b_reso", "RESO", false}}, th::accent, *ks);
+    else {
+        knobRow(*b, p, {{"b_filter", "FILTER", true}, {"b_reso", "RESO", false}}, th::accent, *ks);
+        knobRow(*b, p, {{"d_filter", "DRUM FLT", true}}, th::hat, *ks);
+    }
     b->layout = [curve, ks, on](Box& bx) {
         int kh = 80, kw = 72;
         curve->setBounds(0, 0, bx.getWidth(), bx.getHeight() - kh - 6);
@@ -1560,7 +1853,7 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "sub") { col = th::hat; title = "SUB SPLIT"; return std::unique_ptr<Component>(subBox(p, 520, 230)); }
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }
-    if (id == "filter") { col = th::accent; title = "BREAK FILTER"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
+    if (id == "filter") { col = th::accent; title = "THE FILTERS  -  THE BREAK'S AND THE DRUMS'"; return std::unique_ptr<Component>(gainBox(p, GainCurve::FILTER, 560, 300)); }
     if (id == "fx") {
         col = th::fx; title = "FX  -  FOUR SLOTS, EACH ON THE BREAK, THE DRUMS, THE KICK OR THE MIX";
         auto* b = new Box();
@@ -1693,6 +1986,12 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
         };
         b->setSize(900, 560);
         return std::unique_ptr<Component>(b);
+    }
+    if (id == "keys") {
+        col = th::snare; title = "BLACK KEYS  -  WHAT EACH ONE DOES (A CLICK PLAYS IT, A RIGHT CLICK ITS JOB)";
+        auto* v = new KeysView(p);
+        v->setSize(1200, 400);
+        return std::unique_ptr<Component>(v);
     }
     if (id == "build") {
         col = th::kick; title = "BUILD AND DROP";
