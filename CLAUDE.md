@@ -44,8 +44,12 @@ kickeq disto sub cross duck filter snare hat clap. Curves drawn from the sound's
 the same filters; a handle dragged freq / gain, the wheel Q, double click 0 dB), KickPreview (the kick rendered by a
 Kick of the knobs' settings: wave, pitchAt, ampAt), ShaperCurve (Kick::transfer), SubCurve (LR4), GainCurve (CROSS's
 envelope over the kick, DUCK's, the DJ filter's response), DrumPreview. KickEditor (1236 x 736): THE KICK, PITCH,
-BODY, CLICK, SAMPLE LAYER, OUTPUT (the way through drawn), PRE EQ, DISTORTION (the six types as buttons), SUB SPLIT,
-KICK EQ. The main KICK panel: nine knobs, the kick small, LEVEL, PRE EQ DISTO SUB KICK EQ, EDIT KICK; MIX: DUCK CROSS
+BODY AND CLICK, IN TIME (TimeCurve: the level, the drive's factor, the tail's mode from TAIL AT dragged; CLASSIC CLEAN
+DIRTY CHOP as buttons; DRIVE ENV), HARMONICS (HarmBars dragged), SAMPLE LAYER, OUT (the way through drawn), PRE EQ,
+DISTORTION (the six types as buttons), SUB SPLIT, KICK EQ. Kick.h: TailMode (CLEAN crossfades to the body's sine at
+the level the distorted one had, `cleanScale`; DIRTY the drive 0.35x rising to 3x by TAIL AT; CHOP (1-x)^2 over 35 ms),
+DRIVE ENV (1 + depth x 3 e^(-t/time)), harm[4] the body's 2nd-5th; all off: the code before, untouched (`shaped`,
+`harmOn`). FLEXOR 12 and TERROR: CLEAN tails (his kick 12's, the FM-1's TERROR); GABBER a DRIVE ENV; DOOM DIRTY. The main KICK panel: nine knobs, the kick small, LEVEL, PRE EQ DISTO SUB KICK EQ, EDIT KICK; MIX: DUCK CROSS
 FILTER; a drum's name its window. lbx_snap opens each; lbx_shots draws each (08_panel_*).
 
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,

@@ -333,6 +333,50 @@ int main(int argc, char** argv) {
         CHECK(db < -10.0f && on.second == 1, "CROSS didn't lower the kick (%.1f dB)", db);
         CHECK(std::fabs(10 * std::log10(alone.first / off.first)) < 0.5, "CROSS lowered a kick with no snare");
     }
+    // the tail: CLEAN leaves a sine after TAIL AT, CHOP ends it, DIRTY bends it more as it goes; HARMONICS add the body's
+    // 2nd. Measured as the share of the energy above 1.5 x the fundamental, in a window
+    {
+        auto run = [&](KickParams k, double from, double to, double& rms) {
+            Kick kk; kk.prepare(fs); kk.setParams(k); kk.trigger(1);
+            std::vector<float> x((size_t)(fs * (to + 0.05)), 0.0f);
+            kk.render(x.data(), (int)x.size());
+            size_t a0 = (size_t)(from * fs), a1 = (size_t)(to * fs);
+            // the harmonics 2-12 against the fundamental (Goertzel under a Hann window)
+            auto at = [&](double f) {
+                double re = 0, im = 0;
+                for (size_t i = a0; i < a1; ++i) {
+                    double w = 0.5 - 0.5 * std::cos(2 * 3.14159265 * (double)(i - a0) / (double)(a1 - a0)), ph = 2 * 3.14159265 * f * (double)i / fs;
+                    re += x[i] * w * std::cos(ph); im += x[i] * w * std::sin(ph);
+                }
+                return re * re + im * im;
+            };
+            double f1 = at(k.tune), hs = 0, et = 0;
+            for (int n = 2; n <= 12; ++n) hs += at(k.tune * n);
+            for (size_t i = a0; i < a1; ++i) et += (double)x[i] * x[i];
+            rms = std::sqrt(et / (double)(a1 - a0));
+            return 10 * std::log10(hs / (f1 + 1e-30) + 1e-30);
+        };
+        KickParams base; base.tune = 50; base.drop = 0; base.decayMs = 2000; base.drive = 0.8f; base.disto = 0.6f; base.click = 0; base.punch = 0;
+        base.type = DT_TANH; base.tailAtMs = 150;
+        double r1, r2, r3, r4;
+        KickParams cl = base; cl.tailMode = TM_CLEAN;
+        double classic = run(base, 0.3, 0.5, r1), clean = run(cl, 0.3, 0.5, r2);
+        KickParams ch = base; ch.tailMode = TM_CHOP;
+        run(ch, 0.25, 0.4, r3);
+        run(base, 0.25, 0.4, r4);
+        KickParams di = base; di.tailMode = TM_DIRTY; di.drive = 0.05f; di.disto = 0;
+        double dEarly = run(di, 0.005, 0.05, r1), dLate = run(di, 0.3, 0.5, r2);
+        KickParams h = base; h.drive = 0; h.disto = 0; h.harm[0] = 0.8f;
+        KickParams h0 = h; h0.harm[0] = 0;
+        double withH = run(h, 0.05, 0.3, r1), withoutH = run(h0, 0.05, 0.3, r2);
+        std::printf("TAIL: CLEAN %.1f dB of harmonics (CLASSIC %.1f); CHOP leaves %.4f (CLASSIC %.3f); DIRTY %.1f -> %.1f dB; HARMONICS 2nd %.1f dB (none %.1f)\n",
+                    clean, classic, r3, r4, dEarly, dLate, withH, withoutH);
+        CHECK(clean < classic - 15, "CLEAN didn't clean the tail");
+        CHECK(r3 < 0.001 && r4 > 0.05, "CHOP didn't end it");
+        CHECK(dLate > dEarly + 3, "DIRTY didn't bend the tail more");
+        CHECK(withH > withoutH + 15, "HARMONICS added nothing");
+    }
+
     // the curves on the screen are the filters heard: the PRE EQ's and the KICK EQ's at their own frequencies
     {
         Kick k; k.prepare(fs);

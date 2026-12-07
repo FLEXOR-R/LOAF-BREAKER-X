@@ -494,6 +494,85 @@ void GainCurve::mouseDrag(const MouseEvent& e) {
     repaint();
 }
 
+// ---- the kick over time; its harmonics ----
+
+int64 TimeCurve::signature() { return sig(proc, {"k_tail", "k_tailat", "k_denv", "k_denvms", "k_decay", "k_attack", "k_drive"}); }
+double TimeCurve::span() const { return jlimit(0.2, 2.5, (double)pnl::get(proc, "k_decay") * 0.0016 + 0.08); }
+void TimeCurve::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto a = r.reduced(6, 5).withTrimmedBottom(12);
+    auto k = proc.currentKick();
+    double T = span(), at = k.tailAtMs * 0.001;
+    float xa = a.getX() + a.getWidth() * (float)jlimit(0.0, 1.0, at / T);
+    // the tail's region, coloured by its mode
+    static const char* TN[4] = {"CLASSIC", "CLEAN", "DIRTY", "CHOP"};
+    Colour tc = k.tailMode == lbx::TM_CLEAN ? th::hat : k.tailMode == lbx::TM_DIRTY ? th::kick : k.tailMode == lbx::TM_CHOP ? th::snare : th::line;
+    if (k.tailMode != lbx::TM_CLASSIC) { g.setColour(tc.withAlpha(0.12f)); g.fillRect(xa, a.getY(), a.getRight() - xa, a.getHeight()); }
+    g.setColour(tc);
+    g.fillRect(xa - 1, a.getY(), 2.0f, a.getHeight());
+    // the level as heard (CHOP's cut on it), the drive's factor (up to 3x at the top)
+    Path lv, dr;
+    double dmax = 1;
+    for (int i = 0; i <= 64; ++i) dmax = jmax(dmax, lbx::Kick::driveAt(k, T * i / 64));
+    for (int i = 0; i <= (int)a.getWidth(); i += 2) {
+        double t = T * i / a.getWidth();
+        float x = a.getX() + (float)i;
+        float yl = a.getBottom() - (float)(lbx::Kick::ampAt(k, t) * lbx::Kick::chopAt(k, t)) * a.getHeight() * 0.92f;
+        float yd = a.getBottom() - (float)(lbx::Kick::driveAt(k, t) / dmax) * a.getHeight() * 0.92f;
+        if (i == 0) { lv.startNewSubPath(x, yl); dr.startNewSubPath(x, yd); } else { lv.lineTo(x, yl); dr.lineTo(x, yd); }
+    }
+    g.setColour(th::ink.withAlpha(0.85f));
+    g.strokePath(lv, PathStrokeType(1.8f));
+    bool driveMoves = std::abs(k.denvDepth) > 0.001f || k.tailMode == lbx::TM_DIRTY;
+    if (driveMoves) { g.setColour(th::kick); g.strokePath(dr, PathStrokeType(1.8f)); }
+    g.setFont(th::font(11, 2));
+    g.setColour(tc == th::line ? th::dim : tc);
+    g.drawText(String(TN[k.tailMode & 3]) + " FROM " + String((int)k.tailAtMs) + " ms", (int)xa + 4, (int)a.getY() + 2, 160, 12, Justification::centredLeft, false);
+    g.setColour(th::ink.withAlpha(0.8f));
+    g.drawText("LEVEL", a.reduced(4, 2), Justification::topRight, false);
+    if (driveMoves) { g.setColour(th::kick); g.drawText("DRIVE x" + String(dmax, 1), a.reduced(4, 14), Justification::topRight, false); }
+    g.setColour(th::dim);
+    g.setFont(th::font(10, 1));
+    g.drawText("0", (int)a.getX(), (int)a.getBottom() + 1, 20, 10, Justification::centredLeft, false);
+    g.drawText(String((int)(T * 1000)) + " ms", (int)a.getRight() - 50, (int)a.getBottom() + 1, 50, 10, Justification::centredRight, false);
+}
+void TimeCurve::mouseDrag(const MouseEvent& e) {
+    auto a = getLocalBounds().toFloat().reduced(6, 5).withTrimmedBottom(12);
+    pnl::set(proc, "k_tailat", (float)(span() * 1000 * jlimit(0.0f, 1.0f, (e.position.x - a.getX()) / a.getWidth())));
+    repaint();
+}
+
+int64 HarmBars::signature() { return sig(proc, {"k_h2", "k_h3", "k_h4", "k_h5"}); }
+void HarmBars::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto a = r.reduced(6, 6).withTrimmedBottom(12);
+    float cy = a.getCentreY(), bw = a.getWidth() / 5;
+    g.setColour(th::line);
+    g.fillRect(a.getX(), cy, a.getWidth(), 1.0f);
+    g.setFont(th::font(10, 2));
+    for (int n = 1; n <= 5; ++n) {
+        float v = n == 1 ? 1.0f : pnl::get(proc, ("k_h" + String(n)).toRawUTF8());
+        auto b = Rectangle<float>(a.getX() + (float)(n - 1) * bw + bw * 0.2f, 0, bw * 0.6f, 0);
+        float h = std::abs(v) * a.getHeight() * 0.5f;
+        b = v >= 0 ? b.withY(cy - h).withHeight(h) : b.withY(cy).withHeight(h);
+        g.setColour(n == 1 ? th::ink.withAlpha(0.5f) : v >= 0 ? th::kick : th::hat);
+        g.fillRoundedRectangle(b, 2);
+        g.setColour(th::dim);
+        g.drawText(n == 1 ? String("1") : String(n), (int)(a.getX() + (float)(n - 1) * bw), (int)a.getBottom() + 1, (int)bw, 10, Justification::centred, false);
+    }
+}
+void HarmBars::mouseDrag(const MouseEvent& e) {
+    auto a = getLocalBounds().toFloat().reduced(6, 6).withTrimmedBottom(12);
+    int n = 1 + (int)((e.position.x - a.getX()) / (a.getWidth() / 5));
+    if (n < 2 || n > 5) return;
+    pnl::set(proc, ("k_h" + String(n)).toRawUTF8(), jlimit(-1.0f, 1.0f, (a.getCentreY() - e.position.y) / (a.getHeight() * 0.5f)));
+    repaint();
+}
+
 // ---- a drum ----
 
 int64 DrumPreview::signature() {
@@ -753,11 +832,13 @@ private:
 };
 
 // the KICK editor: every setting in sight, grouped by what it does to the sound
-class KickEditor : public Component {
+class KickEditor : public Component, private Timer {
 public:
-    explicit KickEditor(Processor& p) : proc(p), preview(p, false) {
-        for (auto* c : {&cKick, &cPitch, &cBody, &cClick, &cSample, &cOut, &cPre, &cDist, &cSub, &cPost}) addAndMakeVisible(c);
+    explicit KickEditor(Processor& p) : proc(p), preview(p, false), time(p), harm(p) {
+        for (auto* c : {&cKick, &cPitch, &cBody, &cTime, &cHarm, &cSample, &cOut, &cPre, &cDist, &cSub, &cPost}) addAndMakeVisible(c);
         addAndMakeVisible(preview);
+        addAndMakeVisible(time);
+        addAndMakeVisible(harm);
         preset.label = "PRESET"; preset.labelW = 46;
         preset.text = [this] { int n; return String(lbx::kickPresets(n)[presetIdx].name); };
         preset.step = [this](int d, bool) { int n; lbx::kickPresets(n); presetIdx = ((presetIdx + d) % n + n) % n; proc.applyKickPreset(presetIdx); };
@@ -768,15 +849,27 @@ public:
             for (auto& k : ks) { v.push_back(new Knob(p, k.id, k.name, th::kick, k.bip)); addAndMakeVisible(v.back()); owned.add(v.back()); }
         };
         mk(kPitch, {{"k_tune", "TUNE", false}, {"k_drop", "DROP", false}, {"k_dropms", "DROP TIME", false}});
-        mk(kBody, {{"k_attack", "ATTACK", false}, {"k_decay", "DECAY", false}, {"k_punch", "PUNCH", false}, {"k_body", "BODY", false}});
-        mk(kClick, {{"k_click", "CLICK", false}, {"k_clickhz", "CLICK TONE", false}});
+        mk(kBody, {{"k_attack", "ATTACK", false}, {"k_decay", "DECAY", false}, {"k_punch", "PUNCH", false}, {"k_body", "BODY", false},
+                   {"k_click", "CLICK", false}, {"k_clickhz", "CLICK TONE", false}});
+        mk(kTime, {{"k_tailat", "TAIL AT", false}, {"k_denv", "DRIVE ENV", true}, {"k_denvms", "ENV TIME", false}});
+        mk(kHarm, {{"k_h2", "2ND", true}, {"k_h3", "3RD", true}, {"k_h4", "4TH", true}, {"k_h5", "5TH", true}});
         mk(kSample, {{"k_smp", "SAMPLE", false}, {"k_smptune", "SMP TUNE", true}});
         mk(kOut, {{"k_level", "LEVEL", false}});
+        static const char* TN[4] = {"CLASSIC", "CLEAN", "DIRTY", "CHOP"};
+        for (int i = 0; i < 4; ++i) {
+            auto* c = new Chip();
+            c->text = TN[i]; c->col = i == 1 ? th::hat : i == 3 ? th::snare : th::kick;
+            c->onClick = [this, i] { pnl::set(proc, "k_tail", (float)i); };
+            c->lit = [this, i] { return (int)pnl::get(proc, "k_tail") == i; };
+            tails.add(c);
+            addAndMakeVisible(c);
+        }
         pre.reset(preEqBox(p, 600, 250));
         dist.reset(distoBox(p, 380, 150));
         sub.reset(subBox(p, 200, 150));
         post.reset(postEqBox(p, 600, 170));
-        for (auto* c : {pre.get(), dist.get(), sub.get(), post.get()}) addAndMakeVisible(c);
+        chain = std::make_unique<Chain>(p);
+        for (auto* c : {pre.get(), dist.get(), sub.get(), post.get(), chain.get()}) addAndMakeVisible(c);
         load.onClick = [this] {
             chooser = std::make_unique<FileChooser>("A KICK SAMPLE", File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -785,27 +878,34 @@ public:
         clearSmp.onClick = [this] { proc.clearSample(0); repaint(); };
         addAndMakeVisible(load); addAndMakeVisible(clearSmp);
         setSize(1236, 736);
+        startTimerHz(10);
     }
     void resized() override {
-        const int L = 0, LW = 604, R = 616, RW = 620, kw = 66, kh = 80;
-        cKick.setBounds(L, 0, LW, 300);
-        preview.setBounds(L + 10, 34, LW - 20, 256);
-        preset.setBounds(L + LW - 330, 4, 240, 26);
-        hear.setBounds(L + LW - 84, 4, 76, 26);
-        cPitch.setBounds(L, 310, 3 * kw + 20, 124);
-        cBody.setBounds(L + 3 * kw + 28, 310, LW - 3 * kw - 28, 124);
-        cClick.setBounds(L, 444, 2 * kw + 20, 124);
-        cSample.setBounds(L + 2 * kw + 28, 444, LW - 2 * kw - 28, 124);
-        cOut.setBounds(L, 578, LW, 158);
-        place(kPitch, L + 10, 344, kw, kh);
-        place(kBody, cBody.getX() + 10, 344, kw, kh);
-        place(kClick, L + 10, 478, kw, kh);
-        place(kSample, cSample.getX() + 10, 478, kw, kh);
-        load.setBounds(cSample.getX() + 10 + 2 * kw + 8, 480, 150, 28);
-        clearSmp.setBounds(cSample.getX() + 10 + 2 * kw + 8, 514, 150, 28);
-        place(kOut, L + 10, 610, kw, kh + 20);
-        if (!chain) { chain = std::make_unique<Chain>(proc); addAndMakeVisible(*chain); }
-        chain->setBounds(L + kw + 30, 606, LW - kw - 40, 120);
+        const int LW = 604, R = 616, RW = 620, kw = 62, kh = 76;
+        // left: the kick, then what shapes it in time, then its colour, then its way out
+        cKick.setBounds(0, 0, LW, 236);
+        preview.setBounds(10, 32, LW - 20, 196);
+        preset.setBounds(LW - 330, 3, 240, 26);
+        hear.setBounds(LW - 84, 3, 76, 26);
+        cPitch.setBounds(0, 244, 3 * kw + 18, 108);
+        cBody.setBounds(3 * kw + 26, 244, LW - 3 * kw - 26, 108);
+        place(kPitch, 9, 272, kw, kh);
+        place(kBody, cBody.getX() + 9, 272, kw, kh);
+        cTime.setBounds(0, 360, LW, 140);
+        time.setBounds(10, 388, 250, 104);
+        for (int i = 0; i < 4; ++i) tails[i]->setBounds(268 + (i % 2) * 76, 392 + (i / 2) * 34, 72, 28);
+        place(kTime, 424, 392, 60, 100);
+        cHarm.setBounds(0, 508, 360, 120);
+        harm.setBounds(10, 536, 92, 84);
+        place(kHarm, 108, 540, kw, kh + 4);
+        cSample.setBounds(368, 508, LW - 368, 120);
+        place(kSample, 377, 540, 56, kh + 4);
+        load.setBounds(377 + 116, 538, LW - 377 - 116 - 8, 26);
+        clearSmp.setBounds(377 + 116, 570, LW - 377 - 116 - 8, 26);
+        cOut.setBounds(0, 636, LW, 100);
+        place(kOut, 9, 660, kw, kh);
+        chain->setBounds(kw + 20, 652, LW - kw - 28, 82);
+        // right: the EQ before the distortion, the distortion and the sub split, the EQ after it
         cPre.setBounds(R, 0, RW, 300);
         pre->setBounds(R + 10, 34, RW - 20, 258);
         cDist.setBounds(R, 310, 398, 190);
@@ -817,21 +917,25 @@ public:
     }
     void paint(Graphics& g) override {
         g.setColour(th::dim);
-        g.setFont(th::font(12, 1));
+        g.setFont(th::font(11, 1));
         auto* s = proc.sampleAt(0);
-        g.drawText(s ? "SAMPLE: " + String(s->name) : String("NO SAMPLE: THE SYNTHESIS ALONE"), cSample.getX() + 10 + 2 * 66 + 8, 548, 230, 14,
-                   Justification::centredLeft, true);
+        g.drawText(s ? String(s->name) : String("NO SAMPLE: THE SYNTHESIS ALONE"), 377 + 116, 602, 604 - 377 - 124, 14, Justification::centredLeft, true);
     }
 private:
+    void timerCallback() override { for (auto* c : tails) c->repaint(); }
     Processor& proc;
     KickPreview preview;
-    Card cKick{"THE KICK", th::kick}, cPitch{"PITCH", th::snare}, cBody{"BODY", th::kick}, cClick{"CLICK", th::accent},
-        cSample{"SAMPLE LAYER", th::clap}, cOut{"OUTPUT  -  THE WAY THROUGH", th::accent}, cPre{"PRE EQ  -  INTO THE DISTORTION", th::snare},
+    TimeCurve time;
+    HarmBars harm;
+    Card cKick{"THE KICK", th::kick}, cPitch{"PITCH", th::snare}, cBody{"BODY AND CLICK", th::kick},
+        cTime{"IN TIME  -  THE TAIL, THE DRIVE", th::hat}, cHarm{"HARMONICS  -  INTO THE BODY", th::kick}, cSample{"SAMPLE LAYER", th::clap},
+        cOut{"OUT  -  THE WAY THROUGH", th::accent}, cPre{"PRE EQ  -  INTO THE DISTORTION", th::snare},
         cDist{"DISTORTION", th::kick}, cSub{"SUB SPLIT", th::hat}, cPost{"KICK EQ  -  AFTER IT", th::clap};
     Selector preset;
     TextButton hear{"HEAR"}, load{"LOAD A KICK SAMPLE"}, clearSmp{"SYNTHESIS ONLY"};
-    std::vector<Knob*> kPitch, kBody, kClick, kSample, kOut;
+    std::vector<Knob*> kPitch, kBody, kTime, kHarm, kSample, kOut;
     OwnedArray<Knob> owned;
+    OwnedArray<Chip> tails;
     std::unique_ptr<Component> pre, dist, sub, post, chain;
     std::unique_ptr<FileChooser> chooser;
     int presetIdx = 0;

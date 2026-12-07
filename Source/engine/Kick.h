@@ -7,6 +7,8 @@
 namespace lbx {
 
 enum DistoType { DT_CLIP, DT_TANH, DT_FOLD, DT_RECT, DT_TUBE, DT_CRUSH, DT_N };
+// the tail from TAIL AT: as it comes (CLASSIC), a clean sine (CLEAN), the drive rising along it (DIRTY), cut short (CHOP)
+enum TailMode { TM_CLASSIC, TM_CLEAN, TM_DIRTY, TM_CHOP, TM_N };
 
 struct KickParams {
     float tune = 45.0f;      // Hz: where the pitch lands
@@ -26,6 +28,11 @@ struct KickParams {
     float postLow = 0.0f, postMid = 0.0f, postHigh = 0.0f;   // dB: the KICK EQ after it (a low shelf, a bell, a high shelf)
     float postLowHz = 80.0f, postMidHz = 1500.0f, postHighHz = 6000.0f, postMidQ = 1.0f;
     float attackMs = 0.6f;   // the rise at the hit
+    int tailMode = 0;        // TM_*: what the tail does from TAIL AT
+    float tailAtMs = 300.0f;
+    float denvDepth = 0.0f;  // DRIVE ENV: -1..1, more drive at the hit (or less), coming back over denvMs
+    float denvMs = 120.0f;
+    float harm[4] = {0, 0, 0, 0};   // HARMONICS: the body's 2nd to 5th, -1..1 of it
     float clickHz = 2800.0f; // the click's tone
     float level = 0.8f;      // 0..1
     float body = 1.0f;       // 0..1: the synthesized kick (0: the sample alone)
@@ -54,6 +61,13 @@ public:
         pqL.lowShelf(fs, p.postLowHz, p.postLow);
         pqM.peak(fs, p.postMidHz, p.postMidQ, p.postMid);
         pqH.highShelf(fs, p.postHighHz, p.postHigh);
+        harmOn = std::fabs(p.harm[0]) + std::fabs(p.harm[1]) + std::fabs(p.harm[2]) + std::fabs(p.harm[3]) > 1e-5f;
+        shaped = p.tailMode != TM_CLASSIC || std::fabs(p.denvDepth) > 1e-4f;
+        {   // the clean tail comes in at the level the distorted one had there
+            double ta = p.tailAtMs * 0.001, a = ampAt(p, ta), g = (1.0 + p.drive * 14.0) * driveAt(p, ta);
+            double out = std::fabs(f(a * g)) / std::max(1e-6, a);
+            cleanScale = std::clamp(out, 0.2, 4.0);
+        }
         postOn = std::fabs(p.postLow) > 0.01f || std::fabs(p.postMid) > 0.01f || std::fabs(p.postHigh) > 0.01f;
         toneLp.lowpass(hs, 1500.0f * std::exp2(p.tone * 4.0f), 0.707f);
         if (p.xfreq > 0) {
@@ -64,6 +78,23 @@ public:
     static double pitchAt(const KickParams& q, double t) { return q.tune * std::exp2(q.drop * std::exp(-t * 1000.0 / std::max(q.dropMs, 1.0f)) / 12.0); }
     static double ampAt(const KickParams& q, double t) {
         return std::min(1.0, t / std::max(0.0001, q.attackMs * 0.001)) * std::exp(-t / (std::max(q.decayMs, 10.0f) * 0.001 * 0.35));
+    }
+    // the drive's factor over time (DRIVE ENV, DIRTY), the clean tail's share (CLEAN), the level CHOP leaves
+    static double driveAt(const KickParams& q, double t) {
+        double g = 1.0;
+        if (std::fabs(q.denvDepth) > 1e-4f) g *= std::max(0.05, 1.0 + q.denvDepth * 3.0 * std::exp(-t / (std::max(q.denvMs, 1.0f) * 0.001)));
+        if (q.tailMode == TM_DIRTY) g *= 0.35 + 2.65 * std::min(1.0, t / std::max(0.01, q.tailAtMs * 0.001));
+        return g;
+    }
+    static double cleanAt(const KickParams& q, double t) {
+        if (q.tailMode != TM_CLEAN) return 0.0;
+        double r = std::clamp((t - q.tailAtMs * 0.001) / 0.03, 0.0, 1.0);
+        return r * r * (3 - 2 * r);
+    }
+    static double chopAt(const KickParams& q, double t) {
+        if (q.tailMode != TM_CHOP) return 1.0;
+        double r = (t - q.tailAtMs * 0.001) / 0.035;
+        return r <= 0 ? 1.0 : r >= 1 ? 0.0 : (1 - r) * (1 - r);
     }
     double preEqDb(double f) const { return eqL.magDb(f, hs) + eqM.magDb(f, hs) + eqH.magDb(f, hs); }
     double postEqDb(double f) const { return pqL.magDb(f, fs) + pqM.magDb(f, fs) + pqH.magDb(f, fs); }
@@ -115,7 +146,8 @@ private:
         double f = (double)p.tune * pm * std::exp2((double)p.drop * std::exp(-ts * 1000.0 / std::max((double)p.dropMs, 1.0)) / 12.0);
         ph += f / (double)hs;
         if (ph >= 1) ph -= 1;
-        double body = std::sin(6.283185307179586 * ph);
+        double th0 = 6.283185307179586 * ph, body = std::sin(th0);
+        if (harmOn) body += p.harm[0] * std::sin(2 * th0) + p.harm[1] * std::sin(3 * th0) + p.harm[2] * std::sin(4 * th0) + p.harm[3] * std::sin(5 * th0);
         // the amplitude: 0.6 ms up, then the tail's curve
         double tau = std::max((double)p.decayMs, 10.0) * 0.001 * 0.35;
         double amp = std::min(1.0, ts / std::max(0.0001, p.attackMs * 0.001)) * std::exp(-ts / tau);
@@ -141,8 +173,14 @@ private:
             x -= lows;
         }
         x = eqH.run(eqM.run(eqL.run(x)));
-        x *= 1.0 + p.drive * 14.0;
+        x *= (1.0 + p.drive * 14.0) * (shaped ? driveAt(p, ts) : 1.0);
         float y = toneLp.run(shape(x));
+        if (shaped) {
+            double w = cleanAt(p, ts);
+            if (w > 0) y = (float)((1 - w) * y + w * std::sin(th0) * amp * cleanScale);   // the clean tail, its level met
+            double ch = chopAt(p, ts);
+            if (ch < 1) { y *= (float)ch; lows *= ch; if (ch <= 0 && !sOn) on = false; }
+        }
         return y4 = (y + (float)lows) * p.level * vel + c;
     }
     // the shapes and their antiderivatives: the distortion is taken as (F(x) - F(x')) / (x - x') between two samples
@@ -209,7 +247,8 @@ private:
     bool sOn = false;
     BiquadD eqL, eqM, eqH, xLo1, xLo2;
     Biquad toneLp, pqL, pqM, pqH;
-    bool postOn = false;
+    bool postOn = false, harmOn = false, shaped = false;
+    double cleanScale = 1.0;
     Down<OS> down;
 };
 

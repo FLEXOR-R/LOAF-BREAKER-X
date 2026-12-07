@@ -123,6 +123,29 @@ private:
     int lastHits = 0;
 };
 
+// the kick over time: its level, the drive's factor (DRIVE ENV, DIRTY), the tail's treatment from TAIL AT (dragged)
+class TimeCurve : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent& e) override { mouseDrag(e); }
+    void mouseDrag(const juce::MouseEvent&) override;
+private:
+    juce::int64 signature() override;
+    double span() const;
+};
+
+// the body's harmonics: the fundamental and the 2nd to 5th, each a bar dragged up or down
+class HarmBars : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent& e) override { mouseDrag(e); }
+    void mouseDrag(const juce::MouseEvent&) override;
+private:
+    juce::int64 signature() override;
+};
+
 // a drum drawn (the synthesis or its sample)
 class DrumPreview : public Curve {
 public:
