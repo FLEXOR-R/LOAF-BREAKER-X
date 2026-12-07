@@ -54,7 +54,7 @@ public:
     void setSample(const SampleData* s) { smp = s; }
     const SampleData* sample() const { return smp; }
     void trigger(float velocity = 1.0f, float pitchSemis = 0.0f) {
-        pm = semis(pitchSemis);
+        pm = std::exp2((double)pitchSemis / 12.0);
         spos = 0;
         sOn = smp != nullptr;
         on = true;
@@ -88,42 +88,42 @@ private:
         }
         if (!on)
             return y4 = c;
-        float ts = t / hs;
+        // everything before the distortion in double: a steep shape (FOLD's slope is ~50) turns the input's rounding
+        // into noise, and how a float rounds can differ between processors (an AMD runner heard -46 dB, an Intel -90)
+        double ts = (double)t / (double)hs;
         t += 1.0f;
-        float f = p.tune * pm * semis(p.drop * std::exp(-ts * 1000.0f / std::max(p.dropMs, 1.0f)));
-        ph += (double)f / (double)hs;   // (double: float's rounding at each step is phase noise, heard on the edges the
-        if (ph >= 1) ph -= 1;            //  distortion makes)
-        float body = (float)std::sin(6.283185307179586 * ph);
-        // the amplitude: 2 ms up, then the tail's curve
-        float tau = std::max(p.decayMs, 10.0f) * 0.001f * 0.35f;
-        float amp = std::min(1.0f, ts / 0.0006f) * std::exp(-ts / tau);
-        float punch = p.punch * (float)std::sin(12.566370614359172 * ph) * std::exp(-ts / 0.025f);
-        float click = 0;
-        if (ts < 0.006f) {
-            float n = clickN.next();
-            click = p.click * (0.6f * n * std::exp(-ts / 0.0012f) + std::sin(2 * kPi * 2800.0f * ts) * std::exp(-ts / 0.002f));
+        double f = (double)p.tune * pm * std::exp2((double)p.drop * std::exp(-ts * 1000.0 / std::max((double)p.dropMs, 1.0)) / 12.0);
+        ph += f / (double)hs;
+        if (ph >= 1) ph -= 1;
+        double body = std::sin(6.283185307179586 * ph);
+        // the amplitude: 0.6 ms up, then the tail's curve
+        double tau = std::max((double)p.decayMs, 10.0) * 0.001 * 0.35;
+        double amp = std::min(1.0, ts / 0.0006) * std::exp(-ts / tau);
+        double punch = p.punch * std::sin(12.566370614359172 * ph) * std::exp(-ts / 0.025);
+        double click = 0;
+        if (ts < 0.006) {
+            double n = clickN.next();
+            click = p.click * (0.6 * n * std::exp(-ts / 0.0012) + std::sin(6.283185307179586 * 2800.0 * ts) * std::exp(-ts / 0.002));
         }
-        float x = ((body + punch) * amp + click) * p.body;
+        double x = ((body + punch) * amp + click) * p.body;
         if (sOn) {   // the sample at 4x (linear: what it adds above the host's Nyquist the FIR takes out)
             float a, b;
             smp->at(spos, a, b);
-            x += 0.5f * (a + b) * p.smpLevel;
-            spos += smp->rate / hs * semis(p.smpTune) * pm;
+            x += 0.5 * (double)(a + b) * p.smpLevel;
+            spos += smp->rate / hs * semis(p.smpTune) * (float)pm;
             if (spos >= (float)smp->len() - 1) sOn = false;
         }
-        if (amp < 0.00002f && ts > 0.05f && !sOn) on = false;   // (-94 dB: past the distortion still inaudible)
+        if (amp < 0.00002 && ts > 0.05 && !sOn) on = false;   // (-94 dB: past the distortion still inaudible)
         // the SUB SPLIT: the lows under X FREQ go round the distortion
-        float lows = 0;
+        double lows = 0;
         if (p.xfreq > 0) {
             lows = xLo2.run(xLo1.run(x));
             x -= lows;
         }
         x = eqH.run(eqM.run(eqL.run(x)));
-        float g = 1.0f + p.drive * 14.0f;
-        x *= g;
-        x = shape(x);
-        x = toneLp.run(x);
-        return y4 = (x + lows) * p.level * vel + c;
+        x *= 1.0 + p.drive * 14.0;
+        float y = toneLp.run(shape(x));
+        return y4 = (y + (float)lows) * p.level * vel + c;
     }
     // the shapes and their antiderivatives: the distortion is taken as (F(x) - F(x')) / (x - x') between two samples
     // (first-order antiderivative anti-aliasing), on top of the 4x: what it adds past Nyquist falls far faster. In
@@ -167,9 +167,9 @@ private:
         return logcosh(x);
     }
     double crushQ() const { return std::round(std::exp2(7.0 - 5.0 * (double)p.disto)); }
-    float shape(float xf) {
-        if (!adaa) return (float)f((double)xf);
-        double x = xf, dx = x - xPrev, y;
+    float shape(double x) {
+        if (!adaa) return (float)f(x);
+        double dx = x - xPrev, y;
         double Fx = F(x);
         if (std::fabs(dx) > 1e-6) y = (Fx - FPrev) / dx;
         else y = f(0.5 * (x + xPrev));
@@ -184,9 +184,11 @@ private:
     double xPrev = 0, FPrev = 0, ph = 0;
     Rng clickN;
     const SampleData* smp = nullptr;
-    float spos = 0, pm = 1;
+    float spos = 0;
+    double pm = 1;
     bool sOn = false;
-    Biquad eqL, eqM, eqH, toneLp, xLo1, xLo2;
+    BiquadD eqL, eqM, eqH, xLo1, xLo2;
+    Biquad toneLp;
     Down<OS> down;
 };
 

@@ -18,36 +18,40 @@ struct Rng {
     float next() { s = s * 1664525u + 1013904223u; return (float)(int32_t)s * (1.0f / 2147483648.0f); }
 };
 
-// a biquad (RBJ cookbook), direct form 2 transposed
-struct Biquad {
-    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+// a biquad (RBJ cookbook), direct form 2 transposed; its coefficients worked out in double, run in T
+template <class T>
+struct BiquadT {
+    T b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
     void reset() { z1 = z2 = 0; }
-    float run(float x) {
-        float y = b0 * x + z1;
+    T run(T x) {
+        T y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
         return y;
     }
-    void set(float nb0, float nb1, float nb2, float a0, float na1, float na2) {
-        b0 = nb0 / a0; b1 = nb1 / a0; b2 = nb2 / a0; a1 = na1 / a0; a2 = na2 / a0;
+    void set(double nb0, double nb1, double nb2, double a0, double na1, double na2) {
+        b0 = (T)(nb0 / a0); b1 = (T)(nb1 / a0); b2 = (T)(nb2 / a0); a1 = (T)(na1 / a0); a2 = (T)(na2 / a0);
     }
-    void peak(float fs, float f, float q, float db) {
-        float A = std::pow(10.0f, db / 40.0f), w = 2 * kPi * clampf(f, 10.0f, fs * 0.45f) / fs, al = std::sin(w) / (2 * q);
+    static double w0(double fs, double f) { return 2 * 3.14159265358979323846 * std::clamp(f, 10.0, fs * 0.45) / fs; }
+    void peak(double fs, double f, double q, double db) {
+        double A = std::pow(10.0, db / 40.0), w = w0(fs, f), al = std::sin(w) / (2 * q);
         set(1 + al * A, -2 * std::cos(w), 1 - al * A, 1 + al / A, -2 * std::cos(w), 1 - al / A);
     }
-    void lowpass(float fs, float f, float q) {
-        float w = 2 * kPi * clampf(f, 10.0f, fs * 0.45f) / fs, c = std::cos(w), al = std::sin(w) / (2 * q);
+    void lowpass(double fs, double f, double q) {
+        double w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q);
         set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
     }
-    void highpass(float fs, float f, float q) {
-        float w = 2 * kPi * clampf(f, 10.0f, fs * 0.45f) / fs, c = std::cos(w), al = std::sin(w) / (2 * q);
+    void highpass(double fs, double f, double q) {
+        double w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q);
         set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
     }
-    void bandpass(float fs, float f, float q) {
-        float w = 2 * kPi * clampf(f, 10.0f, fs * 0.45f) / fs, c = std::cos(w), al = std::sin(w) / (2 * q);
+    void bandpass(double fs, double f, double q) {
+        double w = w0(fs, f), c = std::cos(w), al = std::sin(w) / (2 * q);
         set(al, 0, -al, 1 + al, -2 * c, 1 - al);
     }
 };
+using Biquad = BiquadT<float>;
+using BiquadD = BiquadT<double>;
 
 // a state-variable filter (Simper / Cytomic), for sweeps: no zipper when its cutoff moves every sample
 struct Svf {
