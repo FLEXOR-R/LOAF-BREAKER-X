@@ -19,6 +19,9 @@ public:
     Look();
     juce::Font getTextButtonFont(juce::TextButton&, int) override;
     juce::Font getPopupMenuFont() override;
+    juce::Font getLabelFont(juce::Label&) override;
+    juce::Font getComboBoxFont(juce::ComboBox&) override;
+    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool, bool) override;
     void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override;
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle,
                           juce::Slider&) override;
@@ -115,12 +118,14 @@ public:
     explicit Main(Processor& p);
     ~Main() override;
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
     bool isInterestedInFileDrag(const juce::StringArray&) override;
     void filesDropped(const juce::StringArray&, int x, int y) override;
     void fileDragEnter(const juce::StringArray&, int, int) override { dragging = true; repaint(); }
     void fileDragExit(const juce::StringArray&) override { dragging = false; repaint(); }
+    void editPattern(int i);   // (the pictures: tests/shots.cpp)
 private:
     void timerCallback() override;
     void say(const juce::String& s) { status = s; statusT = juce::Time::getMillisecondCounter(); repaint(); }
@@ -136,7 +141,7 @@ private:
     juce::OwnedArray<Pad> pads;
     juce::Slider filter, tempo;
     std::unique_ptr<juce::SliderParameterAttachment> filterAtt, tempoAtt;
-    Pad play;
+    Pad play, keep;
     juce::TextButton import{"IMPORT"}, clear{"CLEAR"}, copy{"COPY"}, paste{"PASTE"}, view{"STEPS 1-32"};
     juce::Label patName;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -148,9 +153,13 @@ private:
     juce::Rectangle<int> tabs[lbx::kPatterns], drumName[3], kickName, meter;
 };
 
+// a step's settings, as a right click opens them (also for the pictures)
+std::unique_ptr<juce::Component> makeStepEditor(Processor& p, int pattern, int lane, int step, std::function<void()> changed);
+
 class Editor : public juce::AudioProcessorEditor {
 public:
     explicit Editor(Processor& p);
+    Main& content() { return main; }
     void resized() override;
     void paint(juce::Graphics& g) override { g.fillAll(th::bg); }
     static constexpr int W = 1280, H = 830;

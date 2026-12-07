@@ -62,6 +62,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("b_level", "Break Level", 0.8f);
     f("b_pitch", "Break Pitch", -12.0f, 12.0f, 0.0f, 1.0f, "st");
     f("b_filter", "Break Filter", -1.0f, 1.0f, 0.0f);
+    v.push_back(std::make_unique<AudioParameterBool>(ParameterID{"b_keep", 1}, "Break Keep Pitch", false));
     pct("duck", "Duck", 0.35f);
     pct("swing", "Swing", 0.0f);
     pct("m_kick", "Kick Mix", 0.85f);
@@ -72,7 +73,11 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
 }
 
 Processor::Processor()
-    : AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)),
+    : AudioProcessor(BusesProperties()
+                         .withOutput("Output", AudioChannelSet::stereo(), true)
+                         .withOutput("Kick", AudioChannelSet::stereo(), false)
+                         .withOutput("Drums", AudioChannelSet::stereo(), false)
+                         .withOutput("Break", AudioChannelSet::stereo(), false)),
       params(*this, nullptr, "LBX", layout()) {
     formats.registerBasicFormats();
     // the built-in breaks: index.txt's lines "n|NAME|BPM|BARS", each bn.wav
@@ -103,7 +108,7 @@ Processor::Processor()
     const char* dk[4] = {"_level", "_tune", "_decay", "_tone"};
     for (int d = 0; d < 3; ++d)
         for (int q = 0; q < 4; ++q) raw.d[d][q] = g((String(dn[d]) + dk[q]).toRawUTF8());
-    raw.b_index = g("b_index"); raw.b_level = g("b_level"); raw.b_pitch = g("b_pitch"); raw.b_filter = g("b_filter");
+    raw.b_index = g("b_index"); raw.b_level = g("b_level"); raw.b_pitch = g("b_pitch"); raw.b_filter = g("b_filter"); raw.b_keep = g("b_keep");
     raw.duck = g("duck"); raw.swing = g("swing"); raw.m_kick = g("m_kick"); raw.m_drums = g("m_drums");
     raw.master = g("master"); raw.tempo = g("tempo");
     startTimerHz(20);
@@ -138,6 +143,7 @@ void Processor::timerCallback() {
 
 void Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     engine.prepare((float)sampleRate, jmax(samplesPerBlock, 1024));
+    setLatencySamples(engine.latency());   // (the kick's filter and the limiter's look-ahead: the DAW makes up for it)
 }
 
 void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
@@ -160,6 +166,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     lbx::MixParams m;
     m.kick = v(raw.m_kick); m.drums = v(raw.m_drums); m.brk = v(raw.b_level); m.master = v(raw.master);
     m.brkPitch = v(raw.b_pitch); m.brkFilter = v(raw.b_filter); m.duck = v(raw.duck); m.swing = v(raw.swing); m.tempo = v(raw.tempo);
+    m.brkKeep = v(raw.b_keep) > 0.5f;
     engine.setMix(m);
     // the break (b_index may be automated: the slots are the audio thread's own view of the list)
     int bi = jlimit(0, (int)slots.size() - 1, (int)v(raw.b_index));
@@ -196,12 +203,29 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
         }
     }
     hostPlaying.store(tr.hostPlaying);
-    float* l = buf.getWritePointer(0);
-    float* r = buf.getNumChannels() > 1 ? buf.getWritePointer(1) : l;
+    auto mainBuf = getBusBuffer(buf, false, 0);
+    float* l = mainBuf.getWritePointer(0);
+    float* r = mainBuf.getNumChannels() > 1 ? mainBuf.getWritePointer(1) : l;
+    // the outputs of their own the DAW turned on
+    float* st[6] = {};
+    bool anyStem = false;
+    for (int b = 1; b <= 3; ++b) {
+        auto* bus = getBus(false, b);
+        bool on = bus && bus->isEnabled() && bus->getNumberOfChannels() == 2;
+        engine.stemOn[b - 1].store(on);
+        if (on) {
+            auto sb = getBusBuffer(buf, false, b);
+            st[2 * (b - 1)] = sb.getWritePointer(0);
+            st[2 * (b - 1) + 1] = sb.getWritePointer(1);
+            anyStem = true;
+        }
+    }
     // in pieces no longer than prepare's block (a host may send more than it said)
     for (int i = 0; i < n;) {
         int m2 = jmin(n - i, 1024);
-        engine.process(l + i, r + i, m2, tr);
+        float* sp[6];
+        for (int c = 0; c < 6; ++c) sp[c] = st[c] ? st[c] + i : nullptr;
+        engine.process(l + i, r + i, m2, tr, anyStem ? sp : nullptr);
         if (tr.hostPlaying) tr.ppq += m2 * tr.bpm / 60.0 / getSampleRate();
         i += m2;
     }

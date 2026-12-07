@@ -16,6 +16,10 @@ one day (the repository is LOAF LORD'S DEN).
   changed by hand), samples on KICK (a layer into the PRE EQ and the distortion) SNARE HAT CLAP; all kept inside the
   DAW's project.
 
+- **What the FM-1's VST had to leave out** (it must sound as the machine; 3 Dec 2026's list): breaks through a
+  windowed sinc that follows the speed (no aliasing sped up), KEEP PITCH (the tempo without the pitch), a look-ahead
+  limiter instead of the soft clip, the kick's filter delay lined up and the latency told to the DAW, outputs per sound.
+
 ## Next (FLEXOR to order)
 
 1. **The live of LOAF BREAKER**: the black keys' functions (REVERSE, FREEZE, GATE, FILTER, RANDOM, HALF SPEED, VINYL
@@ -23,6 +27,6 @@ one day (the repository is LOAF LORD'S DEN).
    SPLIT, BREAK MIX, CROSS, the DUCK's SPARE.
 2. **The kick complete**: its layers (CLICK PUNCH SUB GRIT SYNTH), TAIL modes, D+ and SCREAM, WRECK, HARMONICS,
    MB DRIVE, DRIVE ENV, the KICK EQ, 20 memories, the kick's FX; the drums' labs (SNARE LAB, HAT, CLAP).
-3. **For the DAW**: outputs per sound (kick, break, drums) for the mixer, BUILD and DROP, an FX chain, the patterns
+3. **For the DAW**: BUILD and DROP, an FX chain, the patterns
    as MIDI to drag into a track, the song played from the DAW's clips.
 4. **The look and the name**.

@@ -97,6 +97,7 @@ struct MixParams {
     float duck = 0.35f;      // 0..1
     float swing = 0;         // 0..1 (an odd 16th late by up to a third of one)
     float tempo = 170;       // the tempo when the host doesn't give one
+    bool brkKeep = false;    // KEEP PITCH: the break's slices at their own speed whatever the tempo
 };
 
 class Engine {
@@ -113,7 +114,12 @@ public:
     PatternQueue queue;
     // read by the UI thread
     std::atomic<int> patStep{-1}, patternNow{0};
-    std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170};
+    std::atomic<float> brkPos{-1}, peakL{0}, peakR{0}, tempoNow{170}, limitGain{1};
+    // outputs of their own (the DAW's mixer): 0 kick, 1 drums, 2 break; an element sent there leaves the main mix
+    std::atomic<bool> stemOn[3] = {};
+    // the samples the sound comes out late by: the kick's filter (its 4x down to 1x), the limiter's look-ahead
+    int latency() const { return kKickLag + lim.latency(); }
+    static constexpr int kKickLag = 16;
 
     void prepare(float sampleRate, int maxBlock) {
         fs = sampleRate;
@@ -123,6 +129,9 @@ public:
         auto sz = (size_t)std::max(maxBlock, 16);
         bufK.assign(sz, 0); bufDL.assign(sz, 0); bufDR.assign(sz, 0); bufL.assign(sz, 0); bufR.assign(sz, 0);
         flt.reset(); fltR.reset();
+        lim.prepare(fs);
+        for (auto* d : {&dDL, &dDR, &dBL, &dBR}) { d->set(kKickLag); d->reset(); }
+        for (auto& d : dStem) { d.set(lim.latency()); d.reset(); }
         duckRel = 1.0f - std::exp(-1.0f / (0.07f * fs));
         fltK = 1.0f - std::exp(-1.0f / (0.015f * fs));
         running = false;
@@ -135,8 +144,9 @@ public:
     // a hit now, from the audio thread (MIDI): 0 kick, 1 snare, 2 hat, 3 clap
     void hit(int d, float vel, bool open = false) { drumHit(d, vel, open, 0.0f); }
 
-    // renders n samples into l, r (overwritten); n at most prepare's maxBlock
-    void process(float* l, float* r, int n, const Transport& tr) {
+    // renders n samples into l, r (overwritten); n at most prepare's maxBlock. stems: 6 channels (kick, drums, break,
+    // each L R) or nullptr; a channel nullptr is skipped
+    void process(float* l, float* r, int n, const Transport& tr, float* const* stems = nullptr) {
         if (n > (int)bufK.size()) n = (int)bufK.size();
         queue.drain([this](int i, const Pattern& p) { if (i >= 0 && i < kPatterns) pats[i] = p; });
         if (const Break* b = wantBreak.load(); b != brk.get()) brk.setBreak(b);
@@ -148,7 +158,7 @@ public:
 
         double bpm = tr.hostPlaying && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
-        brk.setSpeed((float)bpm, mix.brkPitch);
+        brk.setSpeed((float)bpm, mix.brkPitch, mix.brkKeep);
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         bool play = tr.hostPlaying || internalPlay.load();
 
@@ -182,20 +192,29 @@ public:
                 else { onStep(nextStep, 0.0); ++nextStep; }
             }
         }
-        // the mix
-        float pl = 0, pr = 0;
+        // the mix: the drums and the break wait for the kick (its filter's delay), then the limiter; an element on an
+        // output of its own leaves the main mix and goes there as the main would play it (the same delay)
+        float pl = 0, pr = 0, gmin = 1;
         float kg = mix.kick, dg = mix.drums, bg = mix.brk, mg = mix.master;
+        bool so[3] = {stemOn[0].load(), stemOn[1].load(), stemOn[2].load()};
         for (int i = 0; i < n; ++i) {
             float b = duckG;
             duckG += (1.0f - duckG) * duckRel;
-            float k = bufK[(size_t)i] * kg;
-            float L = k + bufDL[(size_t)i] * dg + bufL[(size_t)i] * bg * b;
-            float R = k + bufDR[(size_t)i] * dg + bufR[(size_t)i] * bg * b;
-            L = softLimit(L * mg); R = softLimit(R * mg);
+            float k = bufK[(size_t)i] * kg * mg;
+            float dL = dDL.run(bufDL[(size_t)i]) * dg * mg, dR = dDR.run(bufDR[(size_t)i]) * dg * mg;
+            float bL = dBL.run(bufL[(size_t)i]) * bg * b * mg, bR = dBR.run(bufR[(size_t)i]) * bg * b * mg;
+            float L = (so[0] ? 0 : k) + (so[1] ? 0 : dL) + (so[2] ? 0 : bL);
+            float R = (so[0] ? 0 : k) + (so[1] ? 0 : dR) + (so[2] ? 0 : bR);
+            gmin = std::min(gmin, lim.run(L, R));
             l[i] = L; r[i] = R;
+            if (stems) {
+                float st[6] = {k, k, dL, dR, bL, bR};
+                for (int c = 0; c < 6; ++c) if (stems[c]) stems[c][i] = dStem[c].run(st[c]);
+            }
             pl = std::max(pl, std::fabs(L)); pr = std::max(pr, std::fabs(R));
         }
         peakL.store(std::max(pl, peakL.load() * 0.9f)); peakR.store(std::max(pr, peakR.load() * 0.9f));
+        limitGain.store(gmin);
         brkPos.store(brk.position());
     }
 
@@ -362,6 +381,9 @@ private:
     Pattern pats[kPatterns];
     std::vector<float> bufK, bufDL, bufDR, bufL, bufR;
     Svf flt, fltR;
+    Limiter lim;
+    Delay<64> dDL, dDR, dBL, dBR;
+    Delay<512> dStem[6];
     Rng rng;
     float fltSm = 0, fltK = 0.001f, duckG = 1, duckRel = 0.0005f;
     bool running = false;

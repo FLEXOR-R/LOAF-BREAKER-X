@@ -12,8 +12,13 @@ public:
     ~Processor() override;
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    // the main output, stereo; KICK, DRUMS, BREAK outputs of their own, off unless the DAW turns them on (an element
+    // sent there leaves the main mix)
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
-        return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+        if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false;
+        for (int i = 1; i < l.outputBuses.size(); ++i)
+            if (!l.outputBuses[i].isDisabled() && l.outputBuses[i] != juce::AudioChannelSet::stereo()) return false;
+        return true;
     }
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using juce::AudioProcessor::processBlock;
@@ -68,7 +73,7 @@ private:
     struct Raw {
         std::atomic<float> *k_tune, *k_drop, *k_dropms, *k_decay, *k_click, *k_punch, *k_drive, *k_disto, *k_type, *k_tone,
             *k_xsub, *k_eql, *k_eqm, *k_eqmhz, *k_eqh, *k_level, *k_body, *k_smp, *k_smptune, *d[3][4], *b_index, *b_level,
-            *b_pitch, *b_filter, *duck, *swing, *m_kick, *m_drums, *master, *tempo;
+            *b_pitch, *b_filter, *b_keep, *duck, *swing, *m_kick, *m_drums, *master, *tempo;
     } raw{};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };

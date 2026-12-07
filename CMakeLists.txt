@@ -52,3 +52,10 @@ target_sources(lbx_snap PRIVATE tests/snap.cpp)
 target_include_directories(lbx_snap PRIVATE Source)
 target_compile_definitions(lbx_snap PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(lbx_snap PRIVATE LoafBreakerX LbxAssets juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# the pictures of the plugin: lbx_shots OUTDIR BREAK.wav SNARE.wav
+juce_add_console_app(lbx_shots PRODUCT_NAME "lbx_shots")
+target_sources(lbx_shots PRIVATE tests/shots.cpp)
+target_include_directories(lbx_shots PRIVATE Source)
+target_compile_definitions(lbx_shots PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(lbx_shots PRIVATE LoafBreakerX LbxAssets juce::juce_audio_utils juce::juce_recommended_config_flags)

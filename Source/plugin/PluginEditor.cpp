@@ -55,6 +55,28 @@ Look::Look() {
 }
 Font Look::getTextButtonFont(TextButton&, int) { return th::font(15, 2); }
 Font Look::getPopupMenuFont() { return th::font(16, 1); }
+Font Look::getLabelFont(Label& l) { return l.getProperties()["own"] ? l.getFont() : th::font(17, 1); }
+Font Look::getComboBoxFont(ComboBox&) { return th::font(16, 1); }
+void Look::drawToggleButton(Graphics& g, ToggleButton& b, bool over, bool) {
+    auto r = b.getLocalBounds().toFloat();
+    auto box = r.removeFromLeft(r.getHeight()).reduced(3);
+    bool on = b.getToggleState();
+    g.setColour(on ? th::accent : th::panel2);
+    g.fillRoundedRectangle(box, 3);
+    g.setColour(on ? th::accent : over ? th::ink : th::line);
+    g.drawRoundedRectangle(box, 3, 1.5f);
+    if (on) {
+        Path tick;
+        tick.startNewSubPath(box.getX() + box.getWidth() * 0.25f, box.getCentreY());
+        tick.lineTo(box.getX() + box.getWidth() * 0.43f, box.getBottom() - box.getHeight() * 0.28f);
+        tick.lineTo(box.getRight() - box.getWidth() * 0.22f, box.getY() + box.getHeight() * 0.28f);
+        g.setColour(th::bg);
+        g.strokePath(tick, PathStrokeType(2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    g.setColour(th::ink);
+    g.setFont(th::font(16, 2));
+    g.drawText(b.getButtonText(), r.withTrimmedLeft(8), Justification::centredLeft, false);
+}
 
 void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, Slider& s) {
     auto r = Rectangle<float>((float)x, (float)y, (float)w, (float)h).reduced(3);
@@ -318,7 +340,9 @@ public:
         slider(chance, "CHANCE", 0, 100, s.chance, false, [this](int v) { st().chance = (uint8_t)v; });
         chance.textFromValueFunction = [](double v) { return String((int)v) + " %"; };
         chance.updateText();
-        setSize(300, L == lbx::L_BFX ? 104 : 214);
+        int rows = (what.isVisible() || L == lbx::L_BFX || L == lbx::L_BREAK ? 34 : 0) + (on.isVisible() || flag.isVisible() ? 32 : 0);
+        int sliders = L == lbx::L_BFX ? 1 : 4;
+        setSize(300, 32 + rows + sliders * 32 + 8);
     }
     void paint(Graphics& g) override {
         g.fillAll(th::panel);
@@ -348,6 +372,10 @@ private:
     ToggleButton on, flag;
     Slider vel, pitch, rat, chance;
 };
+
+std::unique_ptr<Component> makeStepEditor(Processor& p, int pattern, int lane, int step, std::function<void()> changed) {
+    return std::make_unique<StepEditor>(p, pattern, lane, step, std::move(changed));
+}
 
 // ---- the pattern ----
 
@@ -635,6 +663,10 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
         });
     };
     addAndMakeVisible(import);
+    keep.name = "KEEP PITCH"; keep.toggle = true; keep.col = th::accent;
+    keep.lit = [this] { return proc.params.getRawParameterValue("b_keep")->load() > 0.5f; };
+    keep.changed = [this](bool on) { proc.params.getParameter("b_keep")->setValueNotifyingHost(on ? 1.0f : 0.0f); };
+    addAndMakeVisible(keep);
 
     // the kick
     kickSel.label = "PRESET";
@@ -728,6 +760,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p) {
     addAndMakeVisible(pickSel);
     patName.setEditable(false, true);
     patName.setFont(th::font(17, 2));
+    patName.getProperties().set("own", true);
     patName.setJustificationType(Justification::centredLeft);
     patName.setColour(Label::backgroundColourId, th::panel2);
     patName.onTextChange = [this] {
@@ -827,6 +860,7 @@ void Main::resized() {
     barsSel.setBounds(X + 338, 68, 110, 30);
     bpmSel.setBounds(X + 456, 68, 150, 30);
     import.setBounds(X + 614, 68, 90, 30);
+    keep.setBounds(X + 712, 68, 110, 30);
     brk.setBounds(X, 104, R - X, 140);
     // the pattern
     for (int i = 0; i < lbx::kPatterns; ++i) tabs[i] = {X + 80 + i * 36, 252, 33, 28};
@@ -904,14 +938,18 @@ void Main::paint(Graphics& g) {
     }
     g.setColour(th::dim);
     g.setFont(th::font(11, 1));
-    g.drawText("OUT", meter.getX() + 30, meter.getY(), 40, meter.getHeight(), Justification::centredLeft, false);
+    g.drawText("OUT", meter.getX() + 30, meter.getY(), 40, 16, Justification::centredLeft, false);
+    float lg = proc.engine.limitGain.load();   // what the limiter takes off
+    g.setColour(lg < 0.97f ? th::snare : th::line);
+    g.drawText(lg < 0.97f ? String(Decibels::gainToDecibels(lg), 1) : String("LIM"), meter.getX() + 30, meter.getY() + 16, 42, 26,
+               Justification::centredLeft, false);
     // the break's line
     if (auto* b = proc.breakAt(proc.breakIndex())) {
         g.setColour(th::dim);
         g.setFont(th::font(13, 1));
         g.drawText(String(b->slices()) + " SLICES  -  " + (b->user ? "IMPORTED, KEPT IN THE PROJECT" : "BUILT IN") +
                        "  -  CLICK A SLICE: HEAR IT  -  K S H: ITS ROLES",
-                   import.getRight() + 14, 68, Editor::W - 16 - import.getRight() - 14, 30, Justification::centredLeft, true);
+                   keep.getRight() + 14, 68, Editor::W - 16 - keep.getRight() - 14, 30, Justification::centredLeft, true);
     }
     // the patterns
     g.setColour(th::dim);
@@ -972,10 +1010,36 @@ void Main::paint(Graphics& g) {
         auto* s = proc.sampleAt(d + 1);
         g.drawText(s ? "SMP " + String(s->name) : String("SYNTH"), drumName[d].withTrimmedTop(24).withHeight(14), Justification::centredLeft, true);
     }
-    if (dragging) {
-        g.setColour(th::accent);
-        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(3), 8, 3);
+}
+
+void Main::paintOverChildren(Graphics& g) {
+    if (!dragging) return;
+    // a file over the window: where it goes
+    g.setColour(th::bg.withAlpha(0.72f));
+    g.fillRect(getLocalBounds());
+    for (int l = lbx::L_KICK; l < lbx::L_N; ++l) {   // the drums' names: a sample there
+        auto r = Rectangle<float>((float)grid.getX(), (float)(grid.getY() + l * SeqGrid::laneH + SeqGrid::gap), (float)SeqGrid::labelW - 6, (float)SeqGrid::laneH - 3);
+        g.setColour(th::lane(l));
+        g.fillRoundedRectangle(r, 3);
+        g.setColour(th::bg);
+        g.setFont(th::font(14, 2));
+        g.drawText(String(LANE[l]) + ": ITS SAMPLE", r.withTrimmedLeft(10), Justification::centredLeft, false);
     }
+    auto c = Rectangle<float>(0, 0, 620, 150).withCentre(brk.getBounds().getCentre().toFloat());
+    g.setColour(th::panel);
+    g.fillRoundedRectangle(c, 10);
+    g.setColour(th::accent);
+    g.drawRoundedRectangle(c.reduced(1), 10, 2.5f);
+    g.setFont(th::font(40, 2));
+    g.drawText("DROP A BREAK", c.withTrimmedBottom(52), Justification::centred, false);
+    g.setColour(th::dim);
+    g.setFont(th::font(17, 1));
+    g.drawText("WAV  AIFF  FLAC  OGG  MP3   -   1 TO 8 BARS, ITS TEMPO GUESSED, ITS SLICES' ROLES FOUND",
+               c.withTrimmedTop(78).withTrimmedBottom(36), Justification::centred, false);
+    g.drawText("OR ON KICK, SNARE, HAT, CLAP (LEFT): A SAMPLE INSTEAD OF THE SYNTHESIS",
+               c.withTrimmedTop(108).withTrimmedBottom(10), Justification::centred, false);
+    g.setColour(th::accent);
+    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(3), 8, 3);
 }
 
 void Main::mouseDown(const MouseEvent& e) {
@@ -990,6 +1054,12 @@ void Main::mouseDown(const MouseEvent& e) {
     for (int d = 0; d < 3; ++d)
         if (drumName[d].contains(e.getPosition())) proc.engine.audition.store(1 + d);
     if (kickName.contains(e.getPosition())) proc.engine.audition.store(0);
+}
+
+void Main::editPattern(int i) {
+    grid.editing = i;
+    patName.setText(proc.model[i].name, dontSendNotification);
+    grid.repaint(); repaint();
 }
 
 bool Main::isInterestedInFileDrag(const StringArray& files) {
@@ -1028,6 +1098,7 @@ void Main::timerCallback() {
     repaint(Rectangle<int>(360, 10, 390, 46));
     for (auto* p : pads) p->repaint();
     play.repaint();
+    keep.repaint();
     for (auto* s : {&typeSel, &brkSel, &barsSel, &bpmSel, &pickSel}) s->repaint();
     view.setButtonText(grid.view ? "STEPS 33-64" : "STEPS 1-32");
     String nm(proc.model[grid.editing].name);

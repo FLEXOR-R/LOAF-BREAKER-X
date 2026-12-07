@@ -159,7 +159,7 @@ int main(int argc, char** argv) {
         std::vector<float> L = run(*g, host, fs, fs * 2, 300);
         int bad = 0;
         for (int k = 1; k < 20; ++k) {
-            int at = (int)std::ceil(k * per);
+            int at = (int)std::ceil(k * per) + g->latency() - Engine::kKickLag;   // (the kick's own filter delay is in the window)
             float before = 0, after = 0;
             for (int i = at - 10; i < at - 2; ++i) before = std::max(before, std::fabs(L[(size_t)i]));
             for (int i = at; i < at + 60; ++i) after = std::max(after, std::fabs(L[(size_t)i]));
@@ -217,6 +217,83 @@ int main(int argc, char** argv) {
         std::vector<float> M = run(*h, host, fs, (int)(per * 2));
         float pk = 0; for (float v : M) pk = std::max(pk, std::fabs(v));
         CHECK(pk > 0.05f, "the kick sample is silent");
+    }
+
+    // a break made of one tone: KEEP PITCH keeps it, REPITCH moves it with the tempo; sped up past Nyquist, nothing
+    // folds back (a 15 kHz tone at twice its speed is 30 kHz: gone, not at 18)
+    {
+        auto toneBreak = [](float hz) {
+            static Break t[2];
+            Break& b = t[hz > 5000 ? 1 : 0];
+            b = Break(); b.name = "TONE"; b.bpm = 135; b.bars = 2; b.rate = 44100;
+            int n = (int)(44100 * 240.0 / 135.0 * 2 / 4);   // 2 bars at 135
+            b.l.resize((size_t)n); b.r.resize((size_t)n);
+            for (int i = 0; i < n; ++i) b.l[(size_t)i] = b.r[(size_t)i] = 0.5f * std::sin(2 * kPi * hz * (float)i / 44100.0f);
+            b.analyse();
+            return &b;
+        };
+        auto peakHz = [&](const std::vector<float>& x) {   // the loudest of a few candidate frequencies
+            float best = 0, bf = 0;
+            for (float f : {500.0f, 1000.0f, 2000.0f, 4000.0f}) {
+                double re = 0, im = 0;
+                for (size_t i = 0; i < x.size(); ++i) { re += x[i] * std::cos(2 * kPi * f * (float)i / fs); im += x[i] * std::sin(2 * kPi * f * (float)i / fs); }
+                float m = (float)std::sqrt(re * re + im * im);
+                if (m > best) { best = m; bf = f; }
+            }
+            return bf;
+        };
+        for (int keep = 0; keep < 2; ++keep) {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; lane(p, L_BREAK, "................................");
+            g->queue.push(0, p); g->wantBreak.store(toneBreak(1000));
+            MixParams m = quiet; m.brkKeep = keep == 1; g->setMix(m);
+            Transport t2 = host; t2.bpm = 270;
+            std::vector<float> L = run(*g, t2, fs, fs);
+            float hz = peakHz(std::vector<float>(L.begin() + 4000, L.begin() + 12000));
+            std::printf("a 1 kHz break at 135 played at 270, %s: %.0f Hz\n", keep ? "KEEP PITCH" : "REPITCH", hz);
+            CHECK(hz == (keep ? 1000.0f : 2000.0f), "%s gave %.0f Hz", keep ? "KEEP PITCH" : "REPITCH", hz);
+        }
+        {
+            auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+            Pattern p; lane(p, L_BREAK, "................................");
+            g->queue.push(0, p); g->wantBreak.store(toneBreak(15000));
+            g->setMix(quiet);
+            Transport t2 = host; t2.bpm = 270;
+            std::vector<float> L = run(*g, t2, fs, fs / 2);
+            double e = 0; for (size_t i = 4000; i < L.size(); ++i) e += (double)L[i] * L[i];
+            float db = (float)(10 * std::log10(e / (double)(L.size() - 4000) / (0.5 * 0.25 * 0.8 * 0.8) + 1e-30));
+            std::printf("a 15 kHz break played twice as fast (30 kHz): what comes out %.1f dB\n", db);
+            CHECK(db < -60.0f, "a break sped up past Nyquist folds back: %.1f dB", db);
+        }
+    }
+    // the limiter: the master pushed 4x, the peak stays under the ceiling; the latency the host is told
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        g->queue.push(0, P[1]); g->wantBreak.store(&br[1]); g->setKick(K[1].p);
+        MixParams m; m.master = 3.2f; g->setMix(m);
+        std::vector<float> L = run(*g, host, fs, fs * 3);
+        float pk = 0; for (float v : L) pk = std::max(pk, std::fabs(v));
+        std::printf("the master at 4x: peak %.3f, the limiter down to %.2f; latency %d samples\n", pk, g->limitGain.load(), g->latency());
+        CHECK(pk <= 0.9661f, "the limiter let %.3f through", pk);
+    }
+    // outputs of their own: the break on its own, out of the main
+    {
+        auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+        Pattern p; lane(p, L_BREAK, "................................");
+        g->queue.push(0, p); g->wantBreak.store(&br[0]); g->setMix(quiet);
+        g->stemOn[2].store(true);
+        std::vector<float> st[6];
+        float mainPk = 0, stemPk = 0;
+        Transport t2 = host;
+        for (int b = 0; b < 100; ++b) {
+            float l[256], r[256];
+            for (auto& v : st) v.assign(256, 0.0f);
+            float* sp[6] = {st[0].data(), st[1].data(), st[2].data(), st[3].data(), st[4].data(), st[5].data()};
+            g->process(l, r, 256, t2, sp);
+            for (int i = 0; i < 256; ++i) { mainPk = std::max(mainPk, std::fabs(l[i])); stemPk = std::max(stemPk, std::fabs(st[4][(size_t)i])); }
+            t2.ppq += 256 * t2.bpm / 60.0 / fs;
+        }
+        CHECK(mainPk < 1e-4f && stemPk > 0.05f, "the break's own output: main %.4f, its own %.3f", mainPk, stemPk);
     }
 
     // aliasing: a kick pushed to the maximum at a high pitch (297.3 Hz: its harmonics reach the top and past it), every

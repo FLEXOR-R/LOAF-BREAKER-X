@@ -17,20 +17,26 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-LORD-S-DEN (private).
   FIR), Kick.h (the voice at 4x; its shapes anti-aliased by their antiderivatives, `f` / `F`, ADAA1 in double, the
   phase in double; CRUSH's steps rounded (u - sin 2 pi u / 2 pi) so its F is exact; a new shape needs both f and F;
   a sample layer before the PRE EQ), Drums.h (SNARE HAT CLAP; the hat's squares PolyBLEP; a sample instead,
-  Sample.h's OneShot), Breaks.h (1-8 bars of even slices, `roles` the Slice Map K S H by `analyse`, `guess` the bars
-  and tempo; two voices cross-faded 3 ms, Hermite, PlayOpt pitch / reversed / BFX_*), Engine.h (the Pattern: 9 lanes
+  Sample.h's OneShot), Breaks.h (1-8 bars of even slices, `roles` the Slice Map K S H by `analyse`: each slice's
+  attack by band, lows under 130 Hz, the body round 700 Hz (1.8 kHz missed SATAN's snares), highs over 6.5 kHz; `guess`
+  the bars and tempo; two voices cross-faded 3 ms, positions in double, read through Resample.h's SincBank (cutoff
+  following the speed), KEEP PITCH, PlayOpt pitch / reversed / BFX_*), Engine.h (the Pattern: 9 lanes
   L_BREAK L_BK L_BS L_BH L_BFX L_KICK L_SNARE L_HAT L_CLAP, each `len` 1-64, Step v vel chance pitch rat flags; the
   B. lanes win over BREAK, S then K then H, PICK; ratchets as timed events; PatternQueue: whole patterns from the UI,
-  no lock; wantBreak / wantSample atomics), Presets.h (kicks, `lane()` strings, 16 patterns), Wav.h.
-- `Source/plugin/`: PluginProcessor (parameters in APVTS; `model[16]` the UI's patterns, `commit` to the engine;
+  no lock; wantBreak / wantSample atomics; the drums and break delayed kKickLag 16 to meet the kick's FIR, then Dsp.h's
+  Limiter (1.5 ms look-ahead, -0.3 dB): latency() told to the host; stems: kick, drums, break, out of the main when on), Presets.h (kicks, `lane()` strings, 16 patterns), Wav.h.
+- `Source/plugin/`: PluginProcessor (parameters in APVTS; outputs Kick, Drums, Break off by default; `model[16]` the UI's patterns, `commit` to the engine;
   breaks never freed while it runs, `slots` the audio thread's view; imports through AudioFormatManager; the state:
   the patterns binary base64, the imported breaks and samples as FLAC; MIDI 0-15 patterns, 36 38 42 46 39 drums, 48 up
   slices), PluginEditor (1280 x 830, scaled; StepEditor in a CallOutBox: right click a step; drag and drop).
 - `tests/render.cpp` (the engine: patterns over breaks as a host drives them, the grid to the sample, a ratchet, a
   polymeter, B.SNARE, samples, the Slice Map of each break, aliasing of every shape), `tests/snap.cpp` (the plugin
-  through processBlock, MIDI, imports from files, the state into a new instance, its window: docs/window.png).
+  through processBlock, MIDI, imports from files, the state into a new instance, its window), `tests/shots.cpp` (lbx_shots OUTDIR BREAK.wav SNARE.wav: the pictures, docs/window.png).
 - Breaks: Resources/breaks/bN.wav and index.txt (`n|NAME|BPM|BARS`), from the firmware's bank (AMEN10 135, UPDOWN
   165, AMEN19 172, FOCUZ 175, DETEST 175, AMEN14 175).
+
+The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
+reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 
 ## Rules
 

@@ -1,0 +1,110 @@
+// LOAF BREAKER X: the pictures of the plugin (its presentation, the README). The plugin as a DAW drives it, a break and
+// a snare imported, then the window in a few states, each saved whole and in parts.
+// lbx_shots OUTDIR BREAK.wav SNARE.wav
+#include "plugin/PluginEditor.h"
+
+using namespace juce;
+
+struct Head : AudioPlayHead {
+    double ppq = 0, bpm = 172;
+    bool playing = true;
+    Optional<PositionInfo> getPosition() const override {
+        PositionInfo i;
+        i.setIsPlaying(playing); i.setPpqPosition(ppq); i.setBpm(bpm);
+        return i;
+    }
+};
+
+static File outDir;
+static void save(const Image& img, const String& name) {
+    File f = outDir.getChildFile(name);
+    f.deleteFile();
+    FileOutputStream os(f);
+    PNGImageFormat().writeImageToStream(img, os);
+    std::printf("%s %dx%d\n", name.toRawUTF8(), img.getWidth(), img.getHeight());
+}
+static void shoot(Component& c, const String& name, const std::vector<std::pair<String, Rectangle<int>>>& parts = {}) {
+    const float sc = 2.0f;
+    Image img = c.createComponentSnapshot(c.getLocalBounds(), true, sc);
+    save(img, name + ".png");
+    for (auto& p : parts) save(img.getClippedImage((p.second.toFloat() * sc).toNearestInt()), name + "_" + p.first + ".png");
+}
+static void play(Processor& p, Head& h, double secs) {
+    const int blk = 512;
+    AudioBuffer<float> buf(2, blk);
+    MidiBuffer midi;
+    for (int b = 0; b < (int)(secs * 48000 / blk); ++b) {
+        midi.clear();
+        p.processBlock(buf, midi);
+        h.ppq += blk * h.bpm / 60.0 / 48000.0;
+    }
+}
+static void setParam(Processor& p, const char* id, float v) {
+    auto* q = dynamic_cast<RangedAudioParameter*>(p.params.getParameter(id));
+    q->setValueNotifyingHost(q->convertTo0to1(v));
+}
+
+int main(int argc, char** argv) {
+    ScopedJuceInitialiser_GUI gui;
+    if (argc < 4) { std::printf("lbx_shots OUTDIR BREAK.wav SNARE.wav\n"); return 1; }
+    outDir = File::getCurrentWorkingDirectory().getChildFile(argv[1]);
+    outDir.createDirectory();
+    std::unique_ptr<Processor> p(dynamic_cast<Processor*>(createPluginFilter()));
+    p->setPlayConfigDetails(0, 2, 48000, 512);
+    p->prepareToPlay(48000, 512);
+    Head head;
+    p->setPlayHead(&head);
+    String e1 = p->importBreak(File::getCurrentWorkingDirectory().getChildFile(argv[2]));
+    String e2 = p->importSample(1, File::getCurrentWorkingDirectory().getChildFile(argv[3]));
+    if (e1.isNotEmpty() || e2.isNotEmpty()) { std::printf("imports: %s %s\n", e1.toRawUTF8(), e2.toRawUTF8()); return 1; }
+    const int W = Editor::W;
+    std::vector<std::pair<String, Rectangle<int>>> parts = {
+        {"top", {0, 0, W, 248}}, {"seq", {0, 244, W, 318}}, {"bottom", {0, 556, W, 274}}};
+
+    // 1 BREAKCORE over the break imported, the snare imported, playing
+    p->engine.nextPattern.store(9);
+    play(*p, head, 4.4);
+    auto ed = std::unique_ptr<Editor>(dynamic_cast<Editor*>(p->createEditor()));
+    ed->setSize(W, Editor::H);
+    ed->content().editPattern(9);
+    shoot(*ed, "01_breakcore", parts);
+
+    // 2 AMEN SEQ over AMEN10: the break's own kicks, snares and hats by their roles
+    p->selectBreak(0);
+    p->engine.nextPattern.store(7);
+    play(*p, head, 3.1);
+    ed->content().editPattern(7);
+    shoot(*ed, "02_amenseq", parts);
+
+    // 3 a step's settings (a right click): B.SNARE's x4, a HAT open, a BREAK slice
+    for (auto [lane, step, pat, nm] : {std::tuple{lbx::L_BS, 24, 9, "03_step_bsnare"}, std::tuple{lbx::L_BREAK, 2, 9, "03_step_break"},
+                                       std::tuple{lbx::L_HAT, 31, 5, "03_step_hat"}}) {
+        auto se = makeStepEditor(*p, pat, lane, step, [] {});
+        se->setLookAndFeel(&ed->content().getLookAndFeel());
+        shoot(*se, nm);
+        se->setLookAndFeel(nullptr);
+    }
+
+    // 4 JUNGLE, KEEP PITCH on at 230 BPM, the master pushed: the limiter at work
+    setParam(*p, "b_keep", 1.0f);
+    setParam(*p, "master", 1.0f);
+    head.bpm = 230;
+    p->selectBreak(3);
+    p->engine.nextPattern.store(8);
+    play(*p, head, 3.0);
+    ed->content().editPattern(8);
+    shoot(*ed, "04_jungle_keep", parts);
+
+    // 5 a file dragged over the window
+    ed->content().fileDragEnter({"x.wav"}, 400, 300);
+    shoot(*ed, "05_drop");
+    ed->content().fileDragExit({});
+
+    // 6 POLY: lanes of their own lengths; the second page of steps
+    p->engine.nextPattern.store(11);
+    play(*p, head, 2.0);
+    ed->content().editPattern(11);
+    shoot(*ed, "06_poly", {{"seq", {0, 244, W, 318}}});
+    ed.reset();
+    return 0;
+}

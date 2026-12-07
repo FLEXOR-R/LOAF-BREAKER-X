@@ -2,10 +2,11 @@
 // to 8 bars, 128). Each slice has its roles, K S H (the Slice Map: worked out at load, changed by hand), so a step can
 // ask for "a snare of the break" rather than a number. A slice starts from its beginning at the tempo's speed (the
 // break stays on the beat whatever the tempo), forwards or reversed, pitched, its speed ramped (TAPE, RISE, DIVE) or
-// gated (CUT). Two voices cross-fade 3 ms at every new slice, so a cut never clicks. Hermite interpolation; played
-// faster than its own rate, a lowpass keeps what would fold back out.
+// gated (CUT). Two voices cross-fade 3 ms at every new slice, so a cut never clicks. Read through a windowed sinc whose
+// cutoff follows the speed (Resample.h): sped up or pitched up, nothing folds back. KEEP PITCH: the slices at their own
+// speed whatever the tempo (each still starts on its step), so a break plays at 230 BPM without going up.
 #pragma once
-#include "Dsp.h"
+#include "Resample.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -55,7 +56,7 @@ struct Break {
         int w = std::max(64, (int)(0.04f * rate));
         for (int s = 0; s < n; ++s) {
             Biquad a, b, c;
-            a.lowpass(rate, 130.0f, 0.707f); b.bandpass(rate, 1800.0f, 0.6f); c.highpass(rate, 6500.0f, 0.707f);
+            a.lowpass(rate, 130.0f, 0.707f); b.bandpass(rate, 700.0f, 0.5f); c.highpass(rate, 6500.0f, 0.707f);
             int st = (int)sliceStart(s);
             double el = 0, em = 0, eh = 0, et = 0, pre = 0;
             for (int i = -w / 2; i < w; ++i) {   // a little before, to settle the filters
@@ -116,22 +117,16 @@ struct PlayOpt {
 
 class BreakPlayer {
 public:
-    void prepare(float sampleRate) { fs = sampleRate; v[0].on = v[1].on = false; aa.reset(); aaR.reset(); aaCut = 0; }
+    void prepare(float sampleRate) { fs = sampleRate; v[0].on = v[1].on = false; }
     void setBreak(const Break* b) { if (b != br) { br = b; v[0].on = v[1].on = false; } }
     const Break* get() const { return br; }
     // where in the break the voice playing is, 0..1 (the screen's playhead), or -1
-    float position() const { const Voice& c = v[cur]; return br && c.on && br->len() ? c.pos / (float)br->len() : -1.0f; }
+    float position() const { const Voice& c = v[cur]; return br && c.on && br->len() ? (float)(c.pos / br->len()) : -1.0f; }
     int sliceSounding() const { return v[cur].on && !v[cur].fading ? v[cur].slice : -1; }
-    // the speed: the tempo over the break's, times the file's rate over ours, times the pitch
-    void setSpeed(float tempo, float pitchSemis) {
+    // the speed: the tempo over the break's (KEEP PITCH: none of it), times the file's rate over ours, times the pitch
+    void setSpeed(float tempo, float pitchSemis, bool keepPitch = false) {
         if (!br) return;
-        speed = tempo / br->bpm * br->rate / fs * semis(pitchSemis);
-        float cut = speed > 1.0f ? 0.45f * fs / (speed * 1.5f) : 0.49f * fs;   // (1.5: OCT+ and RISE go higher)
-        if (std::fabs(cut - aaCut) > 1.0f) {
-            aaCut = cut;
-            aa.set(fs, std::min(cut, 0.49f * fs), 0.707f);
-            aaR.set(fs, std::min(cut, 0.49f * fs), 0.707f);
-        }
+        speed = (keepPitch ? 1.0 : (double)tempo / br->bpm) * br->rate / fs * std::exp2(pitchSemis / 12.0);
     }
     // starts slice s from frac of its length (0 its start)
     void play(int s, float frac = 0.0f, const PlayOpt& o = PlayOpt()) {
@@ -146,7 +141,7 @@ public:
         n = Voice();
         n.on = true; n.slice = s; n.gain = o.gain;
         n.dir = o.rev ? -1.0f : 1.0f;
-        n.pos = o.rev ? st + w * (1.0f - frac) - 1.0f : st + frac * w;
+        n.pos = o.rev ? (double)st + w * (1.0f - frac) - 1.0 : (double)st + frac * w;
         n.rate = semis(o.pitch);
         applyFx(n, o.fx, o.stepLen);
     }
@@ -156,7 +151,9 @@ public:
     // adds into l, r
     void render(float* l, float* r, int n, float gain) {
         if (!br || br->len() == 0) return;
-        float bl = (float)br->len();
+        const SincBank& sb = SincBank::get();
+        double bl = (double)br->len();
+        int len = br->len();
         for (int i = 0; i < n; ++i) {
             float a = 0, b = 0;
             for (Voice& x : v) {
@@ -171,10 +168,11 @@ public:
                     g *= x.in;
                 }
                 if (x.gate > 0 && --x.gate == 0) { x.fade = 1.0f; x.fading = true; }
-                float sl, sr;
-                read(x.pos, sl, sr);
-                a += sl * g; b += sr * g;
-                x.pos += speed * x.rate * x.dir;
+                double step = speed * x.rate;
+                int ti = sb.pick(step);
+                a += sb.read(br->l.data(), len, x.pos, ti) * g;
+                b += sb.read(br->r.data(), len, x.pos, ti) * g;
+                x.pos += step * x.dir;
                 x.rate = std::max(0.0f, x.rate + x.rateD) * x.rateM;
                 if (x.rampLeft > 0 && --x.rampLeft == 0) {
                     x.rateD = 0; x.rateM = 1;
@@ -183,17 +181,15 @@ public:
                 if (x.pos >= bl) x.pos -= bl;   // runs on round the loop until the next step, either way
                 else if (x.pos < 0) x.pos += bl;
             }
-            float lo, bp, hi, lo2, bp2, hi2;
-            aa.run(a, lo, bp, hi);
-            aaR.run(b, lo2, bp2, hi2);
-            l[i] += lo * gain; r[i] += lo2 * gain;
+            l[i] += a * gain; r[i] += b * gain;
         }
     }
 
 private:
     struct Voice {
         bool on = false, fading = false;
-        float pos = 0, fade = 0, in = 0, gain = 1, dir = 1, rate = 1, rateD = 0, rateM = 1;
+        double pos = 0;
+        float fade = 0, in = 0, gain = 1, dir = 1, rate = 1, rateD = 0, rateM = 1;
         int slice = 0, gate = 0, rampLeft = 0;
     };
     static void applyFx(Voice& x, int fx, float stepLen) {
@@ -209,22 +205,11 @@ private:
         default: break;
         }
     }
-    void read(float pos, float& sl, float& sr) const {
-        int n = br->len(), i = (int)pos;
-        float f = pos - (float)i;
-        auto at = [&](const std::vector<float>& d, int k) { k %= n; if (k < 0) k += n; return d[(size_t)k]; };
-        auto herm = [&](const std::vector<float>& d) {
-            float xm = at(d, i - 1), x0 = at(d, i), x1 = at(d, i + 1), x2 = at(d, i + 2);
-            float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2 * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);
-            return ((c3 * f + c2) * f + c1) * f + x0;
-        };
-        sl = herm(br->l); sr = herm(br->r);
-    }
     const Break* br = nullptr;
-    float fs = 44100, speed = 1, aaCut = 0;
+    float fs = 44100;
+    double speed = 1;
     Voice v[2];
     int cur = 0;
-    Svf aa, aaR;
 };
 
 }  // namespace lbx

@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
     std::printf("plugin: %d breaks, peak %.2f\n", p->breakCount(), peak);
     CHECK(p->breakCount() == 6, "%d built-in breaks", p->breakCount());
     CHECK(peak > 0.05f && peak <= 1.0f, "peak %.2f", peak);
+    CHECK(p->getLatencySamples() == p->engine.latency() && p->getLatencySamples() > 0, "latency told the host: %d", p->getLatencySamples());
     // a pattern picked by MIDI note 3 (pattern 4) comes in at the pattern's end
     play(*p, head, 4, fs, blk, 0, 3);
     CHECK(p->engine.nextPattern.load() == 3 || p->engine.patternNow.load() == 3, "MIDI note 3 asked nothing");
@@ -104,6 +105,29 @@ int main(int argc, char** argv) {
     peak = play(*q, h2, 100, fs, blk);
     CHECK(peak > 0.05f && peak <= 1.0f, "read back: peak %.2f", peak);
     tmp.deleteRecursively();
+
+    // outputs of their own, as a DAW turns them on: the break leaves the main and comes out on its own
+    {
+        std::unique_ptr<Processor> m(dynamic_cast<Processor*>(createPluginFilter()));
+        auto layout = m->getBusesLayout();
+        for (int b = 1; b < layout.outputBuses.size(); ++b) layout.outputBuses.getReference(b) = AudioChannelSet::stereo();
+        CHECK(m->setBusesLayout(layout), "the outputs of their own refused");
+        m->prepareToPlay(fs, blk);
+        Head h3;
+        m->setPlayHead(&h3);
+        m->engine.nextPattern.store(0);
+        AudioBuffer<float> big(m->getTotalNumOutputChannels(), blk);
+        MidiBuffer mid;
+        float mainBrk = 0, own = 0;
+        for (int b = 0; b < 200; ++b) {
+            m->processBlock(big, mid);
+            auto mb = m->getBusBuffer(big, false, 0), bb = m->getBusBuffer(big, false, 3);
+            for (int i = 0; i < blk; ++i) { own = jmax(own, std::abs(bb.getSample(0, i))); mainBrk = jmax(mainBrk, std::abs(mb.getSample(0, i))); }
+            h3.ppq += blk * h3.bpm / 60.0 / fs;
+        }
+        std::printf("outputs: %d channels, the break's own peak %.2f, the main (all three on their own) %.2f\n", big.getNumChannels(), own, mainBrk);
+        CHECK(big.getNumChannels() == 8 && own > 0.05f, "the break's own output is silent");
+    }
 
     // the window (the first instance: AMEN SEQ, the imports)
     p->engine.nextPattern.store(7);

@@ -21,6 +21,9 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
 - **Your sounds**: drop a break (WAV, AIFF, FLAC, OGG, MP3) anywhere, a sample on KICK, SNARE, HAT or CLAP; they are
   kept inside your project.
 - **Live**: ROLL 1/8, 1/16, 1/32, KILL KICK, KILL BREAK, the break's DJ filter, the DUCK.
+- **Clean at any speed**: breaks are read through a windowed sinc whose cutoff follows the speed (sped up or pitched
+  up, nothing folds back); KEEP PITCH plays a 135 BPM break at 230 without going up; the output's ceiling is a
+  look-ahead limiter (no clipping), its latency told to the DAW; KICK, DRUMS and BREAK on outputs of their own.
 
 What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 

@@ -105,6 +105,56 @@ struct Down {
 };
 using Down4 = Down<4>;
 
+// a fixed delay of up to N samples (stereo or mono pairs of them)
+template <int N>
+struct Delay {
+    float b[N] = {};
+    int w = 0, d = 0;
+    void set(int samples) { d = std::clamp(samples, 0, N - 1); }
+    float run(float x) {
+        b[w] = x;
+        int r = w - d; if (r < 0) r += N;
+        w = w + 1 == N ? 0 : w + 1;
+        return b[r];
+    }
+    void reset() { std::fill(b, b + N, 0.0f); }
+};
+
+// the master's ceiling: a look-ahead limiter. The signal waits `look` samples while the gain comes down to meet its
+// peak, so nothing is clipped (no distortion: nothing folds back), then lets go over `release`. Stereo linked.
+class Limiter {
+public:
+    void prepare(float fs, float lookMs = 1.5f, float releaseMs = 80.0f) {
+        look = std::clamp((int)(fs * lookMs * 0.001f), 1, kMax - 1);
+        rel = 1.0f - std::exp(-1.0f / (fs * releaseMs * 0.001f));
+        dl.set(look); dr.set(look); dl.reset(); dr.reset();
+        std::fill(need, need + kMax, 1.0f);
+        g = 1; w = 0;
+    }
+    int latency() const { return look; }
+    float ceiling = 0.966f;   // -0.3 dB
+    // in place; returns the gain applied (meters)
+    float run(float& l, float& r) {
+        float pk = std::max(std::fabs(l), std::fabs(r));
+        need[w] = pk > ceiling ? ceiling / pk : 1.0f;
+        w = w + 1 == look ? 0 : w + 1;
+        float m = 1.0f;   // the least gain asked within the look-ahead
+        for (int i = 0; i < look; ++i) m = std::min(m, need[i]);
+        if (m < g) g = std::max(m, g - (g - m) * 4.0f / (float)look);   // down fast enough to meet the peak in time
+        else g += (m - g) * rel;
+        l = dl.run(l) * g; r = dr.run(r) * g;
+        if (std::fabs(l) > ceiling) l = l > 0 ? ceiling : -ceiling;   // (the ramp's last sample, rarely)
+        if (std::fabs(r) > ceiling) r = r > 0 ? ceiling : -ceiling;
+        return g;
+    }
+private:
+    static constexpr int kMax = 512;
+    Delay<kMax> dl, dr;
+    float need[kMax];
+    float g = 1, rel = 0.001f;
+    int look = 64, w = 0;
+};
+
 // a gentle loudness ceiling: linear up to the knee, then bends to 1
 inline float softLimit(float x) {
     const float k = 0.7f;
