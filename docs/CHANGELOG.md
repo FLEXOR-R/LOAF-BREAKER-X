@@ -1,52 +1,51 @@
-# LOAF BREAKER X (VST-X) : changelog
+# LOAF BREAKER X (VST-X): changelog
 
-## 0.1.1 (à venir)
+## 0.1.1 (coming)
 
-## 0.1.0 (7 décembre 2026), la première version
+## 0.1.0 (7 December 2026), the first version
 
-La VST indépendante : les kicks, les breaks et les drums de LOAF BREAKER, sans FM-1 derrière, pour faire des morceaux
-dans Ableton et FL Studio. Son propre moteur, sans aliasing.
+The standalone plugin: LOAF BREAKER's kicks, breaks and drums, no FM-1 behind it, to make tracks in Ableton and
+FL Studio. Its own engine, free of aliasing.
 
-### Le son
-- **Le kick à 8x** (suréchantillonné, anti-aliasé par ADAA en double) : chaque étage entre -79 et -91 dB d'aliasing à
-  fond, même une saw dans la distorsion. Environ 15 % d'un cœur avec absolument tout allumé.
-- **L'éditeur KICK** : tout le kick dans une fenêtre, rangé par ce que chaque réglage fait (pitch, corps et click, la
-  queue dans le temps CLASSIC CLEAN DIRTY CHOP, DRIVE ENV, harmoniques, couche sample, PRE EQ, distorsion et ses six
-  types, SUB SPLIT, KICK EQ).
-- **SCULPT** : les couches GRIT (du bruit dans le corps) et SYNTH (une saw ou un carré sur le pitch du kick), SCREAM,
-  WRECK (OCT RING SUB DIODE TAPE BIAS), MB DRIVE en trois bandes. Éteints, le kick est identique à l'échantillon près.
-- **Mémoires de kick M1-M8**, et chaque pattern joue la sienne.
-- **Le lab des drums** : SNAP, DROP / METAL / SPREAD, une CLAP dans la snare, du NOISE sur le hat, un BODY sous le clap,
-  GATE ; des presets par drum (909, DNB TIGHT, ROLLER, FAT, AMEN SNAP, CROSS, GABBER…), à choisir à l'oreille.
-- **FX** : quatre emplacements (REVERB, DELAY calé sur le tempo en ping-pong, FILTER avec MOVE, PHASER, CHORUS, COMP),
-  chacun sur le BREAK, les DRUMS, le KICK ou tout le MIX.
-- **BREAK MIX**, **CROSS**, **DUCK** avec SPARE (les snares et/ou les hats du break épargnés), **BREAK TIME** (NORMAL,
-  HALF, HALF FAST), le filtre DJ du break et **DRUM FLT**, un limiteur à anticipation sur le true peak.
+### The sound
+- **The kick at 8x** (oversampled, anti-aliased by ADAA in double precision): every stage between -79 and -91 dB of
+  aliasing flat out, even a saw into the distortion. About 15 % of a core with absolutely everything on.
+- **The KICK editor**: the whole kick in one window, sorted by what each setting does (pitch, body and click, the tail
+  over time CLASSIC CLEAN DIRTY CHOP, DRIVE ENV, harmonics, sample layer, PRE EQ, the distortion and its six types,
+  SUB SPLIT, KICK EQ).
+- **SCULPT**: the GRIT layer (noise in the body) and SYNTH (a saw or a square on the kick's pitch), SCREAM, WRECK (OCT
+  RING SUB DIODE TAPE BIAS), MB DRIVE in three bands. Off, the kick is identical to the sample.
+- **Kick memories M1-M8**, and each pattern plays its own.
+- **The drums' lab**: SNAP, DROP / METAL / SPREAD, a CLAP in the snare, NOISE on the hat, a BODY under the clap, GATE;
+  presets per drum (909, DNB TIGHT, ROLLER, FAT, AMEN SNAP, CROSS, GABBER...), picked by ear.
+- **FX**: four slots (REVERB, a tempo-synced ping-pong DELAY, FILTER with MOVE, PHASER, CHORUS, COMP), each on the
+  BREAK, the DRUMS, the KICK or the whole MIX.
+- **BREAK MIX**, **CROSS**, **DUCK** with SPARE (the break's snares and/or hats spared), **BREAK TIME** (NORMAL, HALF,
+  HALF FAST), the break's DJ filter and **DRUM FLT**, a look-ahead true-peak limiter.
 
-### Le break et le séquenceur
-- Un seul séquenceur pour le break et les drums : BREAK, B.KICK B.SNARE B.HAT (la Slice Map), B.FX, KICK SNARE HAT CLAP ;
-  chaque ligne de 1 à 64 pas, chaque pas sa vélocité, sa chance, son pitch, son ratchet ; 16 patterns.
-- **Chaque pattern son break** (changé pile sur son premier pas), **SPLIT** (ses mesures 2 et 4 dans un autre break).
-- **CHAOS** : le break varié par rôle, la même variation à chaque boucle (ou une nouvelle avec EVOLVE), PRINT dans le
-  pattern. **SHRED** : une relance en fin de mesure (STUTTER, DRILL, REVERSE, TAPE STOP, OCT UP, SNARE RUSH).
-- **BUILD et DROP** : les rolls de plus en plus rapides et/ou RISE, un GAP, le DROP sur n'importe quel pattern.
-- **UNDO / REDO** de toutes les modifs de patterns (Ctrl/Cmd+Z).
-- Les imports : breaks et samples glissés n'importe où, gardés dans le projet du DAW.
+### The break and the sequencer
+- One sequencer for the break and the drums: BREAK, B.KICK B.SNARE B.HAT (the Slice Map), B.FX, KICK SNARE HAT CLAP;
+  each lane 1 to 64 steps, each step its velocity, chance, pitch, ratchet; 16 patterns.
+- **Each pattern its break** (changed right on its first step), **SPLIT** (its bars 2 and 4 from another break).
+- **CHAOS**: the break varied by role, the same variation every loop (or a new one with EVOLVE), PRINT into the
+  pattern. **SHRED**: a move at the bar's end (STUTTER, DRILL, REVERSE, TAPE STOP, OCT UP, SNARE RUSH).
+- **BUILD and DROP**: rolls faster and faster and/or RISE, a GAP, the DROP onto any pattern.
+- **UNDO / REDO** of every pattern edit (Ctrl/Cmd+Z).
+- Imports: breaks and samples dropped anywhere, kept in the DAW's project.
 
-### Le live
-- **Douze touches noires**, rangées comme ton FLEXOR LAYOUT, chacune une fonction du FM-1 : les rolls (et quand ils
-  partent), REV HLF FRZ GAT VNL DUB RND KBR (CUT ou FADE) BMX CHS, KIL (relié à un slot FX), X2 X4 TRI, BLD, SHR, et les
-  effets de l'ARP : RISE DIVE RADIO JET PAN BOOM CRUSH LO-FI DIST RING CHOP PUMP. Tenues ou verrouillées, notes MIDI
-  16 à 27.
-- **La FM-1 comme contrôleur** : VST-X parle le mode CONTROLLER du firmware. PLAY, les touches, les encodeurs, MASTER
-  pilotent VST-X, ses LEDs suivent.
+### Live
+- **Twelve black keys**, laid out as your FLEXOR LAYOUT, each an FM-1 function: the rolls (and when they start), REV
+  HLF FRZ GAT VNL DUB RND KBR (CUT or FADE) BMX CHS, KIL (linked to an FX slot), X2 X4 TRI, BLD, SHR, and the ARP's
+  effects: RISE DIVE RADIO JET PAN BOOM CRUSH LO-FI DIST RING CHOP PUMP. Held or latched, MIDI notes 16 to 27.
+- **The FM-1 as a controller**: VST-X speaks the firmware's CONTROLLER mode. PLAY, the keys, the encoders, MASTER drive
+  VST-X, its LEDs follow.
 
-### Dans le DAW
-- Le MIDI à l'échantillon près, le tempo de l'hôte suivi même à l'arrêt, DAW MODE (CLIP GATE, MIDI ONLY), le pattern
-  glissé en clip MIDI, les presets en fichiers, le loudness (LUFS, true peak), des sorties séparées KICK, DRUMS, BREAK,
-  la latence annoncée.
+### In the DAW
+- MIDI sample-accurate, the host's tempo followed even when stopped, DAW MODE (CLIP GATE, MIDI ONLY), the pattern
+  dragged out as a MIDI clip, presets as files, loudness (LUFS, true peak), separate KICK, DRUMS, BREAK outputs, the
+  latency reported.
 
-### Les fenêtres
-- Un visuel pour chaque effet : PRE EQ et KICK EQ (les points se prennent à la souris), la distorsion, le SUB, CROSS,
-  DUCK, les filtres, BREAK MIX, MASTER, CHAOS, SHRED, BUILD, FX, SCULPT, chaque drum, et la fenêtre KEYS : les douze
-  touches dessinées en direct.
+### The windows
+- A picture for every effect: PRE EQ and KICK EQ (grab the points with the mouse), the distortion, the SUB, CROSS,
+  DUCK, the filters, BREAK MIX, MASTER, CHAOS, SHRED, BUILD, FX, SCULPT, each drum, and the KEYS window: the twelve
+  keys drawn live.

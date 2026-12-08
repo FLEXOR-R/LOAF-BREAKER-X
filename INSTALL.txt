@@ -1,18 +1,18 @@
 LOAF BREAKER X (VST-X) - Windows
 
-VST3 : copie le dossier "LOAF BREAKER X.vst3" dans C:\Program Files\Common Files\VST3\
-       puis relance l'analyse des plugins dans ton DAW (Ableton : Préférences > Plug-ins > Rescan).
-Standalone : lance "LOAF BREAKER X.exe" (Options > Audio/MIDI Settings pour la carte son et le MIDI).
+VST3: copy the folder "LOAF BREAKER X.vst3" into C:\Program Files\Common Files\VST3\
+      then rescan the plugins in your DAW (Ableton: Preferences > Plug-ins > Rescan).
+Standalone: run "LOAF BREAKER X.exe" (Options > Audio/MIDI Settings for the sound card and MIDI).
 
-Tout est dans le plugin : les breaks, les kicks, les drums. Il n'a pas besoin du FM-1.
+Everything is in the plugin: the breaks, the kicks, the drums. It does not need the FM-1.
 
-Le FM-1 comme contrôleur (le bouton FM-1 en haut de la fenêtre) :
-  le FM-1 en USB, VST-X lui parle sur le canal 16 (le mode CONTROLLER du firmware).
-  Ableton : une piste MIDI "MIDI From: FM-1" vers VST-X (Monitor: In), et une autre piste MIDI
-            "MIDI From: VST-X" vers "MIDI To: FM-1".
-  FL Studio : dans le plugin, l'onglet des réglages : MIDI output port, et le FM-1 en entrée MIDI.
-  Standalone : Options > Audio/MIDI Settings : le FM-1 en entrée et en sortie MIDI.
-  Le bouton passe de "FM-1 ..." à "FM-1 ON" quand le FM-1 répond. PLAY, les touches blanches (les slices),
-  les touches noires et REC (les touches noires de VST-X), SEL + une touche blanche (un pattern), OCT- / OCT+,
-  ENV (BUILD), SEQ (SHRED), SELECT (le tempo), ALGORITHM (le break), PRESETS (le kick), K1 le filtre du break,
-  K2 le DUCK, K3 le DRIVE, K4 le DISTO, MASTER le master. Éteint ou VST-X fermé : le FM-1 redevient lui-même.
+The FM-1 as a controller (the FM-1 button at the top of the window):
+  the FM-1 over USB; VST-X talks to it on channel 16 (the firmware's CONTROLLER mode).
+  Ableton: a MIDI track "MIDI From: FM-1" into VST-X (Monitor: In), and another MIDI track
+           "MIDI From: VST-X" to "MIDI To: FM-1".
+  FL Studio: in the plugin's settings tab: MIDI output port, and the FM-1 as a MIDI input.
+  Standalone: Options > Audio/MIDI Settings: the FM-1 as MIDI input and output.
+  The button goes from "FM-1 ..." to "FM-1 ON" when the FM-1 answers. PLAY, the white keys (the slices),
+  the black keys and REC (VST-X's black keys), SEL + a white key (a pattern), OCT- / OCT+,
+  ENV (BUILD), SEQ (SHRED), SELECT (the tempo), ALGORITHM (the break), PRESETS (the kick), K1 the break's filter,
+  K2 the DUCK, K3 the DRIVE, K4 the DISTO, MASTER the master. Off, or VST-X closed: the FM-1 is itself again.

@@ -75,7 +75,7 @@ jobs:
           mkdir -p "pkg/$P/VST3" "pkg/$P/Standalone"
           cp -r "$A/VST3/LOAF BREAKER X.vst3" "pkg/$P/VST3/"
           cp "$A/Standalone/LOAF BREAKER X.exe" "pkg/$P/Standalone/"
-          cp INSTALL.txt "pkg/$P/LISEZ-MOI.txt"
+          cp INSTALL.txt "pkg/$P/README.txt"
           cd pkg && 7z a -bd "../$P.zip" "$P" > /dev/null
           echo "PKG=$P" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4

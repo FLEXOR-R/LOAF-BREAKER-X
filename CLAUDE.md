@@ -243,7 +243,7 @@ every knob here is a parameter.
   runs at 8x (Kick::OS): SCREAM, SYNTH (a saw into the distortion), CLIP were -76, -66, -84 dB at 4x, all -79 to -91 at
   8x; the engine with everything on ~15 % of a core.
 - CI: main is a TEST (draft pre-release lbx-test), release a release (VERSION; `git push origin main:release`, only
-  when FLEXOR says so). docs/CHANGELOG.md, in French, is the release's notes: a section a version, written before it goes
+  when FLEXOR says so). docs/CHANGELOG.md, in English (8 Dec 2026, FLEXOR: "il faut que les VST soient en anglais": every word a player sees, the zip's README.txt too), is the release's notes: a section a version, written before it goes
   (0.1.0 the first, 7 Dec 2026); bump VERSION after a release. The workflow ignores pushes of .md files alone and a new
   `release` equal to main counts as one: then `gh workflow run build.yml --ref release` (0.1.0 went out so). Give FLEXOR
   the download link.
