@@ -2,6 +2,13 @@
 
 ## 0.1.1 (coming)
 
+- **WAVETABLE**: DISTO's curve picked from four tables of nine (CLASSIC: the six types and more; FAT, FOLD, DIGITAL),
+  POSITION between two neighbouring curves blended, SCAN the place at the hit moving back as the pitch falls. Every
+  curve rethought for no aliasing (their steps and jumps rounded, each integral worked out once): all 36 under -88 dB at
+  full drive. Its own window (the table's nine curves, the two blended lit, the curve as heard and at the hit), the
+  WAVETABLE button on DISTORTION, the main window's DISTO selector going on through WT CLASSIC .. WT DIGITAL. OFF: the
+  kick as before, sample for sample.
+
 ## 0.1.0 (7 December 2026), the first version
 
 The standalone plugin: LOAF BREAKER's kicks, breaks and drums, no FM-1 behind it, to make tracks in Ableton and

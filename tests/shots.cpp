@@ -147,13 +147,23 @@ int main(int argc, char** argv) {
     p->engine.nextPattern.store(7);
     play(*p, head, 6.0);   // (the pattern before, 4 bars, plays out first)
     ed->content().editPattern(7);
-    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "fx", "build", "keys"}) {
+    for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "master", "brkmix", "chaos", "sculpt", "wavetable", "fx", "build", "keys"}) {
         ed->content().openPanel(id);
         if (auto* c = ed->content().panel(id)) {
             shoot(*ed, String("08_panel_") + id, {{"win", c->getBounds()}});
         }
         ed->content().openPanel(id);   // (closed again)
     }
+    // the WAVETABLE with a table on: FOLD, between two curves, scanned
+    setParam(*p, "k_wtab", 3.0f); setParam(*p, "k_wpos", 4.4f); setParam(*p, "k_wscan", 2.0f);
+    setParam(*p, "k_drive", 0.6f); setParam(*p, "k_disto", 0.8f);
+    play(*p, head, 0.5);
+    ed->content().openPanel("wavetable");
+    if (auto* c = ed->content().panel("wavetable")) shoot(*ed, "08_panel_wavetable_on", {{"win", c->getBounds()}});
+    ed->content().openPanel("wavetable");
+    ed->content().openPanel("disto");
+    if (auto* c = ed->content().panel("disto")) shoot(*ed, "08_panel_disto_wt", {{"win", c->getBounds()}});
+    ed->content().openPanel("disto");
     ed.reset();
     return 0;
 }

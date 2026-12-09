@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
     // every floating window opens over the editor, inside it, and closes
     if (auto* e = dynamic_cast<Editor*>(ed.get())) {
         int opened = 0;
-        for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "clap", "master", "brkmix", "chaos", "sculpt", "fx", "build", "keys"}) {
+        for (auto id : {"kick", "preeq", "kickeq", "disto", "sub", "cross", "duck", "filter", "snare", "hat", "clap", "master", "brkmix", "chaos", "sculpt", "wavetable", "fx", "build", "keys"}) {
             e->content().openPanel(id);
             auto* c = e->content().panel(id);
             if (c && e->content().getLocalBounds().contains(c->getBounds())) ++opened;
@@ -382,8 +382,8 @@ int main(int argc, char** argv) {
             e->content().openPanel(id);
             if (e->content().panel(id)) std::printf("FAIL: the window %s didn't close\n", id);
         }
-        std::printf("floating windows: %d of 18 opened, drawn and closed\n", opened);
-        if (opened != 18) ++fails;
+        std::printf("floating windows: %d of 19 opened, drawn and closed\n", opened);
+        if (opened != 19) ++fails;
     }
     if (auto* m = dynamic_cast<Editor*>(ed.get())) ignoreUnused(m);
     Image img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);

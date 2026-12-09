@@ -98,6 +98,18 @@ private:
     juce::int64 signature() override;
 };
 
+// the WAVETABLE: the table's nine curves as a 3 x 3 grid (the two blended lit, a click a place), the curve now big, the
+// curve at the hit (SCAN) dimmed under it
+class WaveTableView : public Curve {
+public:
+    using Curve::Curve;
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+private:
+    juce::int64 signature() override;
+    juce::Rectangle<float> cell(int i) const;
+};
+
 // the SUB SPLIT: what goes round the distortion (the lows) and what goes through it; its frequency dragged
 class SubCurve : public Curve {
 public:

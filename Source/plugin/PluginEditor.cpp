@@ -850,14 +850,23 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     };
     addAndMakeVisible(kickSel);
     typeSel.label = "DISTO";
+    // the six types, then the WAVETABLE's four tables (in TYPE's place)
     typeSel.text = [this] {
         static const char* T[] = {"CLIP", "TANH", "FOLD", "RECT", "TUBE", "CRUSH"};
+        int wt = (int)proc.params.getRawParameterValue("k_wtab")->load();
+        if (wt > 0) return String("WT ") + lbx::wtTableName(wt - 1);
         return String(T[jlimit(0, 5, (int)proc.params.getRawParameterValue("k_type")->load())]);
     };
     typeSel.step = [this](int d, bool) {
-        auto* q = proc.params.getParameter("k_type");
-        int i = ((int)proc.params.getRawParameterValue("k_type")->load() + d + 6) % 6;
-        q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
+        auto put = [this](const char* id, float x) {
+            auto* q = proc.params.getParameter(id);
+            q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1(x));
+        };
+        int wt = (int)proc.params.getRawParameterValue("k_wtab")->load();
+        int at = wt > 0 ? 5 + wt : (int)proc.params.getRawParameterValue("k_type")->load();
+        int i = (at + d + 10) % 10;
+        if (i < 6) { put("k_type", (float)i); put("k_wtab", 0.0f); }
+        else put("k_wtab", (float)(i - 5));
     };
     addAndMakeVisible(typeSel);
 

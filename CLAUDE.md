@@ -199,6 +199,20 @@ rolls; the B. lanes' slice by FOLLOW / FIRST: `chaosPlan`, shared with PRINT), i
 step cleared, a step left when one of them has another length), AMOUNT 0 after; UNDO the pattern and AMOUNT back. lbx_render: every step within its role and
 as chaosAt says, SNARES, the CHS key both ways, the rolls, the loops alike, EVOLVE; lbx_snap PRINT step by step.
 
+WAVETABLE (9 Dec 2026, the firmware's 0.9.129 DISTO wavetable, rethought): Source/engine/Wavetable.h `wtCurve(k, h)`
+the 36 curves (WT_TABLES 4 x WT_CURVES 9, the firmware's names; steps, jumps and corners rounded: `sround`, `strunc`,
+`swrap`, the triangle fold asin(0.97 sin)), `WtBank` (a singleton built in Kick::prepare, never on the audio thread,
+~40 ms): F as a cubic Hermite through its nodes with f as the slope (saturating curves on s = h / (1 + |h|), 4096
+nodes; periodic ones a period of 4, F = q x the period's integral + the rest), integrated by Gauss-Legendre. Kick.h:
+KickParams wtTable (0 OFF: TYPE's shape, untouched) wtPos (0..8) wtScan (-4..4); f / F through `wf` / `wF` (h = x (1 + 3
+disto) WT_IN 0.15, 0.85 x the two curves blended), `wtPlace` (POSITION + SCAN e^(-t / dropMs)), FPrev worked out again
+each sample while the place moves. Parameters k_wtab k_wpos k_wscan; the window `wavetable` (WaveTableView: the table's
+3 x 3, the two blended lit by their weights, a cell clicked the place; the curve at the drive, at the hit dimmed), the
+DISTORTION window's WAVETABLE chip, the main DISTO selector's WT values. lbx_render: the 36 curves' aliasing on a
+steady tail (a 3 s decay crossing a staircase's steps spreads its harmonics: the sound's own, not a fold back), F's
+slope against f, SCAN, OFF sample for sample. MB DRIVE stays here (the firmware took it out on 9 Dec 2026; FLEXOR to
+say).
+
 The FM-1's VST refused what would make it sound unlike the machine (3 Dec 2026: no oversampling, other filters,
 reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là, ça dépend plus de la FM1").
 

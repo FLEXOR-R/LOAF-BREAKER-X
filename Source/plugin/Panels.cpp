@@ -290,7 +290,7 @@ void KickPreview::mouseDown(const MouseEvent&) { proc.engine.audition.store(0); 
 // ---- the distortion ----
 
 int64 ShaperCurve::signature() {
-    int64 h = sig(proc, {"k_drive", "k_disto", "k_type", "k_tone"});
+    int64 h = sig(proc, {"k_drive", "k_disto", "k_type", "k_tone", "k_wtab", "k_wpos", "k_wscan"});
     if (auto* p = getParentComponent()) p->repaint();   // (the type buttons beside it)
     return h;
 }
@@ -341,6 +341,89 @@ void ShaperCurve::paint(Graphics& g) {
     g.strokePath(out, PathStrokeType(2.0f));
     g.setColour(th::dim);
     g.drawText("A SINE THROUGH IT", w.withHeight(14), Justification::topLeft, false);
+    if (k.wtTable > 0) {   // the wavetable in TYPE's place: its table and curve
+        int i = jlimit(0, lbx::WT_CURVES - 1, (int)std::lround(k.wtPos));
+        g.setColour(th::kick);
+        g.drawText(String("WT ") + lbx::wtTableName(k.wtTable - 1) + " " + lbx::wtCurveName((k.wtTable - 1) * lbx::WT_CURVES + i),
+                   w.withTrimmedTop(w.getHeight() - 14), Justification::bottomLeft, false);
+    }
+}
+
+// ---- the WAVETABLE ----
+
+int64 WaveTableView::signature() { return sig(proc, {"k_drive", "k_disto", "k_wtab", "k_wpos", "k_wscan", "k_dropms"}); }
+Rectangle<float> WaveTableView::cell(int i) const {
+    auto r = getLocalBounds().toFloat().reduced(8);
+    float s = jmin(r.getHeight(), r.getWidth() * 0.5f) / 3.0f;
+    return {r.getX() + (float)(i % 3) * s, r.getY() + (float)(i / 3) * s, s - 4, s - 4};
+}
+void WaveTableView::paint(Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    g.setColour(th::bg);
+    g.fillRoundedRectangle(r, 5);
+    auto k = proc.currentKick();
+    bool off = k.wtTable <= 0;
+    int t = off ? 0 : k.wtTable - 1;
+    lbx::KickParams q = k;
+    q.wtTable = t + 1;
+    lbx::Kick kk;
+    kk.prepare(48000);
+    kk.setParams(q);
+    double pos = jlimit(0.0, 8.0, (double)k.wtPos), hit = lbx::Kick::wtPlace(q, 0.0);
+    auto curve = [&](Rectangle<float> c, double pl, Colour col, float th0) {
+        Path p;
+        for (int i = 0; i <= 120; ++i) {
+            double x = -1.0 + 2.0 * i / 120.0;
+            float y = (float)jlimit(-1.1, 1.1, kk.transferAt(x, pl));
+            float px = c.getX() + c.getWidth() * (float)i / 120.0f, py = c.getCentreY() - y * c.getHeight() * 0.45f;
+            if (i == 0) p.startNewSubPath(px, py); else p.lineTo(px, py);
+        }
+        g.setColour(col);
+        g.strokePath(p, PathStrokeType(th0));
+    };
+    // left: the nine, the two blended lit as much as each is heard
+    int i0 = jmin((int)pos, 7);
+    double w = pos - i0;
+    for (int i = 0; i < 9; ++i) {
+        auto c = cell(i);
+        float lit = i == i0 ? (float)(1.0 - w) : i == i0 + 1 ? (float)w : 0.0f;
+        g.setColour(th::panel2);
+        g.fillRoundedRectangle(c, 4);
+        g.setColour(lit > 0.02f ? th::kick.withAlpha(0.35f + 0.65f * lit) : th::line);
+        g.drawRoundedRectangle(c, 4, lit > 0.02f ? 2.0f : 1.0f);
+        g.setColour(th::line);
+        g.fillRect(c.getX() + 3, c.getCentreY(), c.getWidth() - 6, 1.0f);
+        curve(c.reduced(4, 10), i, off ? th::dim : lit > 0.02f ? th::kick : th::ink.withAlpha(0.6f), 1.4f);
+        g.setColour(th::dim);
+        g.setFont(th::font(10, 1));
+        g.drawText(lbx::wtCurveName(t * lbx::WT_CURVES + i), c.reduced(3, 1), Justification::bottomLeft, false);
+    }
+    // right: the curve now, big; the curve at the hit dimmed (SCAN)
+    auto c0 = cell(2);
+    auto b = Rectangle<float>(c0.getRight() + 14, r.getY() + 8, r.getRight() - c0.getRight() - 22, r.getHeight() - 16);
+    g.setColour(th::line);
+    g.fillRect(b.getCentreX(), b.getY() + 16, 1.0f, b.getHeight() - 32);
+    g.fillRect(b.getX(), b.getCentreY(), b.getWidth(), 1.0f);
+    auto bc = b.reduced(4, 18);
+    if (std::fabs(hit - pos) > 0.01) curve(bc, hit, th::kick.withAlpha(0.35f), 1.6f);
+    curve(bc, pos, off ? th::dim : th::kick, 2.6f);
+    g.setFont(th::font(13, 2));
+    g.setColour(off ? th::dim : th::kick);
+    String name = lbx::wtCurveName(t * lbx::WT_CURVES + i0);
+    if (w > 0.05) name += String(" > ") + lbx::wtCurveName(t * lbx::WT_CURVES + i0 + 1);
+    g.drawText(off ? String("OFF: DISTO'S TYPE PLAYS") : String(lbx::wtTableName(t)) + "  " + name, b.withHeight(16), Justification::topLeft, false);
+    g.setColour(th::dim);
+    g.setFont(th::font(11, 1));
+    g.drawText(std::fabs(hit - pos) > 0.01 ? "FAINT: THE CURVE AT THE HIT (SCAN)" : "AT DISTO'S DRIVE", b.withTrimmedTop(b.getHeight() - 14),
+               Justification::bottomLeft, false);
+}
+void WaveTableView::mouseDown(const MouseEvent& e) {
+    for (int i = 0; i < 9; ++i)
+        if (cell(i).contains(e.position)) {
+            if (pnl::get(proc, "k_wtab") < 0.5f) pnl::set(proc, "k_wtab", 1.0f);
+            pnl::set(proc, "k_wpos", (float)i);
+            return;
+        }
 }
 
 // ---- the SUB SPLIT ----
@@ -1559,16 +1642,46 @@ Box* distoBox(Processor& p, int w, int h) {
     for (int i = 0; i < 6; ++i) {
         auto* c = b->add(new Chip());
         c->text = T[i]; c->col = th::kick;
-        c->onClick = [&p, i] { pnl::set(p, "k_type", (float)i); };
-        c->lit = [&p, i] { return (int)pnl::get(p, "k_type") == i; };
+        c->onClick = [&p, i] { pnl::set(p, "k_type", (float)i); pnl::set(p, "k_wtab", 0.0f); };
+        c->lit = [&p, i] { return (int)pnl::get(p, "k_type") == i && pnl::get(p, "k_wtab") < 0.5f; };
         types->push_back(c);
     }
-    b->layout = [curve, ks, types](Box& bx) {
+    // the WAVETABLE in TYPE's place: its window (lit while a table plays)
+    auto* wt = b->add(new Chip());
+    wt->text = "WAVETABLE"; wt->col = th::kick;
+    wt->onClick = [wt] { if (auto* m = wt->findParentComponentOfClass<Main>()) m->openPanel("wavetable"); };
+    wt->lit = [&p] { return pnl::get(p, "k_wtab") > 0.5f; };
+    b->layout = [curve, ks, types, wt](Box& bx) {
         int kw = 66, right = kw * 3, tw = right / 3;
         curve->setBounds(0, 0, bx.getWidth() - right - 10, bx.getHeight());
+        wt->setBounds(6, bx.getHeight() - 28, 104, 22);
+        wt->toFront(false);
         int x0 = bx.getWidth() - right;
         for (int i = 0; i < 6; ++i) (*types)[(size_t)i]->setBounds(x0 + (i % 3) * tw, (i / 3) * 34, tw - 4, 30);
         place(*ks, x0, 70, kw, jmin(84, bx.getHeight() - 70));
+    };
+    b->setSize(w, h);
+    return b;
+}
+Box* wtBox(Processor& p, int w, int h) {
+    auto* b = new Box();
+    auto* view = b->add(new WaveTableView(p));
+    auto tabs = std::make_shared<std::vector<Chip*>>();
+    static const char* T[] = {"OFF", "CLASSIC", "FAT", "FOLD", "DIGITAL"};
+    for (int i = 0; i < 5; ++i) {
+        auto* c = b->add(new Chip());
+        c->text = T[i]; c->col = i ? th::kick : th::dim;
+        c->onClick = [&p, i] { pnl::set(p, "k_wtab", (float)i); };
+        c->lit = [&p, i] { return (int)std::lround(pnl::get(p, "k_wtab")) == i; };
+        tabs->push_back(c);
+    }
+    auto ks = std::make_shared<std::vector<Knob*>>();
+    knobRow(*b, p, {{"k_wpos", "POSITION", false}, {"k_wscan", "SCAN", true}, {"k_drive", "DRIVE", false}, {"k_disto", "DISTO", false}}, th::kick, *ks);
+    b->layout = [view, tabs, ks](Box& bx) {
+        int kh = 84, cw = (bx.getWidth() - 8) / 5;
+        for (int i = 0; i < 5; ++i) (*tabs)[(size_t)i]->setBounds(i * cw, 0, cw - 6, 28);
+        view->setBounds(0, 36, bx.getWidth(), bx.getHeight() - 36 - kh - 6);
+        place(*ks, 0, bx.getHeight() - kh, bx.getWidth() / 4, kh);
     };
     b->setSize(w, h);
     return b;
@@ -1850,6 +1963,7 @@ std::unique_ptr<Component> makePanel(Processor& p, const String& id, String& tit
     if (id == "preeq") { title = "PRE EQ  -  THE KICK INTO ITS DISTORTION"; return std::unique_ptr<Component>(preEqBox(p, 640, 330)); }
     if (id == "kickeq") { title = "KICK EQ  -  AFTER THE DISTORTION"; return std::unique_ptr<Component>(postEqBox(p, 600, 300)); }
     if (id == "disto") { title = "DISTORTION"; return std::unique_ptr<Component>(distoBox(p, 560, 260)); }
+    if (id == "wavetable") { title = "WAVETABLE  -  DISTO'S CURVES, SCANNED"; return std::unique_ptr<Component>(wtBox(p, 600, 420)); }
     if (id == "sub") { col = th::hat; title = "SUB SPLIT"; return std::unique_ptr<Component>(subBox(p, 520, 230)); }
     if (id == "cross") { title = "CROSS  -  THE KICK GIVES WAY TO THE SNARE"; return std::unique_ptr<Component>(gainBox(p, GainCurve::CROSS, 600, 330)); }
     if (id == "duck") { col = th::accent; title = "DUCK  -  THE BREAK UNDER THE KICK"; return std::unique_ptr<Component>(gainBox(p, GainCurve::DUCK, 520, 300)); }

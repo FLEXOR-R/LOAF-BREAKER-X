@@ -3,6 +3,7 @@
 // voice runs at 8x the host's rate and comes down through a long FIR: the distortion's harmonics don't fold back.
 #pragma once
 #include "Sample.h"
+#include "Wavetable.h"
 
 namespace lbx {
 
@@ -69,6 +70,10 @@ struct KickParams {
     float grit = 0.0f, gritMs = 60.0f, gritHz = 1200.0f;
     float synth = 0.0f, synthMs = 250.0f, synthTone = 0.5f, synthShape = 0.0f;
     int synthOct = 0;
+    // the WAVETABLE (the FM-1's KICK › DIST › WT): 0 off (TYPE's shape), 1..4 CLASSIC FAT FOLD DIGITAL in its place;
+    // POSITION 0..8 a curve (between two: both blended), SCAN the place at the hit, +-curves, back as the pitch falls
+    int wtTable = 0;
+    float wtPos = 0.0f, wtScan = 0.0f;
 };
 
 class Kick {
@@ -80,11 +85,13 @@ public:
         hs = (float)OS * fs;
         dcK = 1.0f - 2 * kPi * 3.0f / fs;
         down.reset();
+        WtBank::get();   // the wavetable's integrals, built once (~40 ms): here, never on the audio thread
         on = false;
         setParams(p);
     }
     void setParams(const KickParams& np) {
         p = np;
+        wpos = wtPlace(p, 0.0);
         FPrev = F(xPrev);
         eqL.peak(hs, p.eqLowHz, p.eqLowQ, p.eqLow);
         eqM.peak(hs, p.eqMidHz, p.eqMidQ, p.eqMid);
@@ -151,6 +158,19 @@ public:
     double postEqDb(double f) const { return pqL.magDb(f, fs) + pqM.magDb(f, fs) + pqH.magDb(f, fs); }
     double toneDb(double f) const { return toneLp.magDb(f, hs); }
     double transfer(double x) const { return f(x * (1.0 + p.drive * 14.0)); }   // what comes out for x going in
+    // the wavetable's place t seconds after the hit (SCAN's share falls as the pitch does)
+    static double wtPlace(const KickParams& q, double t) {
+        double e = std::exp(-t * 1000.0 / std::max(q.dropMs, 1.0f));
+        return std::clamp((double)q.wtPos + (double)q.wtScan * e, 0.0, (double)(WT_CURVES - 1));
+    }
+    double wtShown() const { return wpos; }   // the place transfer() draws
+    // the curve at place pl, what transfer() would give there (the window's picture of the hit, SCAN's)
+    double transferAt(double x, double pl) const {
+        double keep = wpos; wpos = std::clamp(pl, 0.0, (double)(WT_CURVES - 1));
+        double y = f(x * (1.0 + p.drive * 14.0));
+        wpos = keep;
+        return y;
+    }
     const KickParams& params() const { return p; }
     void setSample(const SampleData* s) { smp = s; }
     const SampleData* sample() const { return smp; }
@@ -249,6 +269,10 @@ private:
         }
         x = eqH.run(eqM.run(eqL.run(x)));
         x *= (1.0 + p.drive * 14.0) * (shaped ? driveAt(p, ts) : 1.0);
+        if (p.wtTable > 0 && p.wtScan != 0.0f) {   // the place moves: F at the last input taken again at the new place
+            wpos = wtPlace(p, ts);
+            FPrev = F(xPrev);
+        }
         float y = toneLp.run(shape(x));
         if (scrOn) y = (float)scream(y);
         if (wrOn) y = (float)wreckRun(y, amp);
@@ -323,8 +347,26 @@ private:
         return 0.0;
     }
     static double logcosh(double y) { double a = std::fabs(y); return a + std::log1p(std::exp(-2.0 * a)) - 0.6931471805599453; }
+    // the wavetable: h = x (1 + 3 DISTO) WT_IN, two neighbouring curves blended by the place
+    static constexpr double WT_IN = 0.15;
+    double wtA() const { return (1.0 + 3.0 * (double)p.disto) * WT_IN; }
+    double wf(double x) const {
+        const WtBank& b = WtBank::get();
+        int t = std::clamp(p.wtTable - 1, 0, WT_TABLES - 1), i = std::min((int)wpos, WT_CURVES - 2);
+        double w = wpos - i, h = x * wtA();
+        int k = t * WT_CURVES + i;
+        return 0.85 * ((1.0 - w) * b.f(k, h) + (w > 0 ? w * b.f(k + 1, h) : 0.0));
+    }
+    double wF(double x) const {
+        const WtBank& b = WtBank::get();
+        int t = std::clamp(p.wtTable - 1, 0, WT_TABLES - 1), i = std::min((int)wpos, WT_CURVES - 2);
+        double w = wpos - i, a = wtA(), h = x * a;
+        int k = t * WT_CURVES + i;
+        return 0.85 / a * ((1.0 - w) * b.F(k, h) + (w > 0 ? w * b.F(k + 1, h) : 0.0));
+    }
     double f(double x) const {
         double d = p.disto;
+        if (p.wtTable > 0) return wf(x);
         switch (p.type) {
         case DT_CLIP: { double c = 1.0 - 0.85 * d; return std::clamp(x, -c, c) / c * 0.8; }
         case DT_TANH: { double a = 1.0 + 4.0 * d; return std::tanh(a * x) * 0.85; }
@@ -340,6 +382,7 @@ private:
     }
     double F(double x) const {
         double d = p.disto;
+        if (p.wtTable > 0) return wF(x);
         switch (p.type) {
         case DT_CLIP: {
             double c = 1.0 - 0.85 * d, a = std::fabs(x);
@@ -375,6 +418,7 @@ private:
     bool on = false;
     float t = 0, vel = 1, y4 = 0, carry = 0, carryK = 0, dcX = 0, dcY = 0, dcK = 0.9995f;
     double xPrev = 0, FPrev = 0, ph = 0;
+    mutable double wpos = 0;   // the wavetable's place now (transferAt moves it for a moment)
     Rng clickN;
     const SampleData* smp = nullptr;
     float spos = 0;

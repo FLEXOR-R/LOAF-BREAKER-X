@@ -1014,6 +1014,46 @@ int main(int argc, char** argv) {
             std::printf("  %-5s %.1f dB  (without its anti-aliasing %.1f dB)\n", TN[t], db[1], db[0]);
             CHECK(db[1] < -70.0f, "kick %s folds back: %.1f dB between its harmonics", TN[t], db[1]);
         }
+        // the WAVETABLE (the firmware's 0.9.129): each of the 36 curves at full DRIVE and DISTO. Measured on a long tail
+        // (300 s): the steps of a staircase cross other harmonics as the 3 s tail falls, and that spread is the sound's
+        // own, not a fold back (without the anti-aliasing the same curves measure -25 to -60 dB there)
+        {
+            float worst = -200; int wk = 0;
+            for (int k = 0; k < WT_N; ++k) {
+                Kick kw; kw.prepare(fs);
+                KickParams kp; kp.tune = 297.3f; kp.drop = 0; kp.decayMs = 300000; kp.drive = 1; kp.disto = 1;
+                kp.tone = 1; kp.click = 0; kp.punch = 0; kp.wtTable = k / WT_CURVES + 1; kp.wtPos = (float)(k % WT_CURVES);
+                kw.setParams(kp); kw.trigger(1);
+                std::vector<float> x((size_t)fs / 2, 0.0f);
+                kw.render(x.data(), (int)x.size());
+                float db = inharmonicDb(std::vector<float>(x.begin() + 8000, x.begin() + 8000 + 8192), fs, 297.3f);
+                if (db > worst) { worst = db; wk = k; }
+                CHECK(db < -70.0f, "wavetable %s %s folds back: %.1f dB between its harmonics", wtTableName(k / WT_CURVES), wtCurveName(k), db);
+            }
+            std::printf("  WAVETABLE, its 36 curves: the worst %.1f dB (%s %s)\n", worst, wtTableName(wk / WT_CURVES), wtCurveName(wk));
+            // its integral: F's slope is f, everywhere
+            const WtBank& wb = WtBank::get();
+            double e = 0;
+            for (int k = 0; k < WT_N; ++k)
+                for (double h = -20; h < 20; h += 0.0137) e = std::max(e, std::fabs((wb.F(k, h + 1e-5) - wb.F(k, h - 1e-5)) / 2e-5 - wb.f(k, h)));
+            CHECK(e < 1e-3, "the wavetable's integral: its slope is off its curve by %.2e", e);
+            // SCAN: the place at the hit moves back to POSITION as the pitch falls; it sounds and stays bounded
+            KickParams kp; kp.wtTable = 3; kp.wtPos = 1; kp.wtScan = 4; kp.drive = 1; kp.disto = 1;
+            CHECK(std::fabs(Kick::wtPlace(kp, 0.0) - 5.0) < 1e-9 && std::fabs(Kick::wtPlace(kp, 2.0) - 1.0) < 1e-3, "SCAN's place over time");
+            Kick ks; ks.prepare(fs); ks.setParams(kp); ks.trigger(1);
+            std::vector<float> x((size_t)fs, 0.0f);
+            ks.render(x.data(), (int)x.size());
+            float pk = 0; bool fin = true;
+            for (float v : x) { fin = fin && std::isfinite(v); pk = std::max(pk, std::fabs(v)); }
+            CHECK(fin && pk > 0.1f && pk < 2.0f, "a scanned kick: peak %.2f", pk);
+            // TABLE OFF: TYPE's shape, sample for sample
+            KickParams a; a.wtPos = 5; a.wtScan = 3;
+            KickParams b2 = a; b2.wtPos = 0; b2.wtScan = 0;
+            Kick ka, kb; ka.prepare(fs); kb.prepare(fs); ka.setParams(a); kb.setParams(b2); ka.trigger(1); kb.trigger(1);
+            std::vector<float> ya((size_t)fs / 4, 0.0f), yb((size_t)fs / 4, 0.0f);
+            ka.render(ya.data(), (int)ya.size()); kb.render(yb.data(), (int)yb.size());
+            CHECK(ya == yb, "the wavetable OFF changes the kick");
+        }
         // SCREAM, each WRECK, MB DRIVE, at their maximum over TANH at full DRIVE and DISTO (RING at twice the pitch, SUB
         // measured on half of it: its own octave down)
         auto stage = [&](const char* name, std::function<void(KickParams&)> set, float f0) {
