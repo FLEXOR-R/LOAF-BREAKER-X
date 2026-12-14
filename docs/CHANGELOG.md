@@ -1,11 +1,14 @@
 # LOAF BREAKER X (VST-X): changelog
 
+## 0.1.2 (coming)
+
+- **X2, X4 and TRI latched: one on at a time**: latching one turns the other latched one off (its LATCH stays as set);
+  one held without LATCH plays over it and leaves it on.
+
 ## 0.1.1 (14 December 2026)
 
 - **BREAK TIME DOUBLE**: the fourth BREAK TIME, the break at twice the tempo: its lane two steps a 16th, each slice at
   twice the speed, the rolls twice as fast; the drums, the kick and the swing stay at the tempo (the FM-1's 0.9.131).
-- **X2, X4 and TRI latched: one on at a time**: latching one turns the other latched one off (its LATCH stays as set);
-  one held without LATCH plays over it and leaves it on.
 
 - **WAVETABLE**: DISTO's curve picked from four tables of nine (CLASSIC: the six types and more; FAT, FOLD, DIGITAL),
   POSITION between two neighbouring curves blended, SCAN the place at the hit moving back as the pitch falls. Every
