@@ -150,7 +150,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     // the FM-1 as a controller (off to start)
     v.push_back(std::make_unique<AudioParameterBool>(ParameterID{"fm1", 1}, "FM-1 Controller", false));
     // BREAK TIME and the drums' DJ filter (the FM-1's)
-    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"b_time", 1}, "Break Time", StringArray{"NORMAL", "HALF", "HALF FAST"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"b_time", 1}, "Break Time", StringArray{"NORMAL", "HALF", "HALF FAST", "DOUBLE"}, 0));
     f("d_filter", "Drum Filter", -1.0f, 1.0f, 0.0f);
     // the black keys' settings
     // BUILD and DROP

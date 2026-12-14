@@ -821,10 +821,10 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     };
     addAndMakeVisible(bpmSel);
     timeSel.label = "TIME"; timeSel.labelW = 34;   // BREAK TIME: the break at half the tempo (HALF), or its lane at it (HALF FAST)
-    timeSel.text = [this] { static const char* N[3] = {"NORMAL", "HALF", "HALF FAST"}; return String(N[jlimit(0, 2, (int)proc.params.getRawParameterValue("b_time")->load())]); };
+    timeSel.text = [this] { static const char* N[4] = {"NORMAL", "HALF", "HALF FAST", "DOUBLE"}; return String(N[jlimit(0, 3, (int)proc.params.getRawParameterValue("b_time")->load())]); };
     timeSel.step = [this](int d, bool) {
         auto* q = dynamic_cast<RangedAudioParameter*>(proc.params.getParameter("b_time"));
-        int v = ((int)proc.params.getRawParameterValue("b_time")->load() + d + 3) % 3;
+        int v = ((int)proc.params.getRawParameterValue("b_time")->load() + d + 4) % 4;
         q->setValueNotifyingHost(q->convertTo0to1((float)v));
     };
     addAndMakeVisible(timeSel);
@@ -1017,7 +1017,7 @@ Main::Main(Processor& p) : proc(p), brk(p), grid(p), midiChip(p) {
     };
     dawSel.step = [this](int d, bool) {
         auto* q = proc.params.getParameter("daw");
-        int i = ((int)proc.params.getRawParameterValue("daw")->load() + d + 3) % 3;
+        int i = ((int)proc.params.getRawParameterValue("daw")->load() + d + 4) % 4;
         q->setValueNotifyingHost(dynamic_cast<RangedAudioParameter*>(q)->convertTo0to1((float)i));
     };
     addAndMakeVisible(dawSel);

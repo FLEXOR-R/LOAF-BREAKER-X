@@ -219,7 +219,10 @@ reverb, stretch, HQ mode); here all of that is welcome (7 Dec 2026, FLEXOR: "là
 BREAK TIME and DRUM FLT (7 Dec 2026, the FM-1's, brought over by the rule above): MixParams breakTime (onStep's break
 section returns on odd 16ths when set; `bps` the lane's step, ps / 2 for HALF, ps for HALF FAST; `blen16` / `bstepLen`
 doubled; the players' speed at half the tempo; rollHit's lengths doubled in HALF only), drumFilter (render: the drums'
-bus through `dflt` / `dfltR`, mapped as the break's DJ filter). Parameters b_time, d_filter; TIME in the break's
+bus through `dflt` / `dfltR`, mapped as the break's DJ filter). DOUBLE (14 Dec 2026, the firmware's 0.9.131): breakTime 3, the
+break at twice the tempo: onStep a second time at the 16th's middle (`dblAt` / `dblK` in the scheduler, `dblHalf` while
+it runs: no drums, no build step), `bps` 2 ps + dblHalf, `blen16` / `bstepLen` halved, the players at twice the tempo,
+rollHit's lengths halved; a start past the 16th's middle plays that half (`frac` >= 0.5). lbx_render's BREAK TIME DOUBLE. Parameters b_time, d_filter; TIME in the break's
 toolbar, DRUM FLT in MIX (the FX chip moved to the toolbar).
 
 The FM-1 as a controller (7 Dec 2026, FLEXOR: "piloter ... avec ma FM1 ... play pause ... un petit contrôleur MIDI

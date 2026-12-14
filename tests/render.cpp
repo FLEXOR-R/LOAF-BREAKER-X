@@ -566,9 +566,14 @@ int main(int argc, char** argv) {
             float h45 = where(x, 4.5), h65 = where(x, 6.5);
             bt(2, x);
             float f45 = where(x, 4.5), f55 = where(x, 5.5);
-            std::printf("BREAK TIME: HALF at 4.5 %.2f, 6.5 %.2f; HALF FAST at 4.5 %.2f, 5.5 %.2f\n", h45, h65, f45, f55);
+            bt(3, x);
+            float d425 = where(x, 4.25), d475 = where(x, 4.75), d1025 = where(x, 10.25);
+            std::printf("BREAK TIME: HALF at 4.5 %.2f, 6.5 %.2f; HALF FAST at 4.5 %.2f, 5.5 %.2f; DOUBLE at 4.25 %.2f, 4.75 %.2f, 10.25 %.2f\n",
+                        h45, h65, f45, f55, d425, d475, d1025);
             CHECK(std::fabs(h45 - 2.25f) < 0.2f && std::fabs(h65 - 3.25f) < 0.2f && std::fabs(f45 - 4.25f) < 0.2f && std::fabs(f55 - 4.75f) < 0.2f,
                   "BREAK TIME");
+            // DOUBLE: the lane two steps a 16th at twice the speed (16th 4.25: step 8 half way, 4.75: step 9 half way)
+            CHECK(std::fabs(d425 - 8.5f) < 0.2f && std::fabs(d475 - 9.5f) < 0.2f && std::fabs(d1025 - 20.5f) < 0.2f, "BREAK TIME DOUBLE");
         }
         // SPLIT: B a ramp going down (its value negative): bar 1 from A, bar 2 from B at B's own slices, a HOLD over the
         // switch B's slice; without B the bar A's

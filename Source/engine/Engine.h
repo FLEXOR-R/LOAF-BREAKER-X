@@ -120,7 +120,7 @@ struct MixParams {
     // SHRED (the FM-1's): the end of a bar filled by a move, every N bars (0: only when the SHR key asks), LENGTH 1/4,
     // 1/2 or the whole bar
     int shredMove = 0, shredEvery = 0, shredLen = 0;
-    int breakTime = 0;      // 0 NORMAL, 1 HALF, 2 HALF FAST (the FM-1's BREAK TIME)
+    int breakTime = 0;      // 0 NORMAL, 1 HALF, 2 HALF FAST, 3 DOUBLE (the FM-1's BREAK TIME)
     float drumFilter = 0;   // the drums' DJ filter, -1 lowpass .. 0 open .. 1 highpass (the FM-1's DRUM FLT)
     float brkReso = 0.2f;    // the DJ filter's resonance, 0..1
     // CROSS: a kick landing with a snare gives way to it (its attack lowered, its tail kept), as the FM-1's
@@ -281,7 +281,8 @@ public:
 
         double bpm = (tr.hostPlaying || tr.hostTempo) && tr.bpm > 20 ? tr.bpm : (double)mix.tempo;
         tempoNow.store((float)bpm);
-        float bbpm = (float)(mix.breakTime ? bpm * 0.5 : bpm);   // BREAK TIME: the break at half the tempo
+        float bbpm = (float)(mix.breakTime == 3 ? bpm * 2.0 : mix.breakTime ? bpm * 0.5 : bpm);   // BREAK TIME: the break at
+                                          // half the tempo (DOUBLE: twice it)
         brk.setSpeed(bbpm, mix.brkPitch, mix.brkKeep);
         brkB.setSpeed(bbpm, mix.brkPitch, mix.brkKeep);
         {   // BREAK MIX: heard per its ACTIVE (ON 5+13: with the kicks, as the FM-1's)
@@ -307,7 +308,7 @@ public:
 
         if (!play) {
             if (running) {
-                stopBreak(); bp = &brk; running = false; patStep.store(-1); nEv = 0; bState = 0; buildRoll = 0; buildNow.store(0);
+                stopBreak(); bp = &brk; running = false; patStep.store(-1); nEv = 0; bState = 0; dblAt = -1; buildRoll = 0; buildNow.store(0);
                 fillRoll = 0; shredArm = shredOn = false; shredNow.store(false);
                 if (tapeOn) { rampBoth(halfNow ? 0.5f : 1.0f, 0.003f * fs); tapeOn = false; }
             }
@@ -322,13 +323,15 @@ public:
             int i = 0;
             for (;;) {
                 double tStep = stepTime(nextStep), tRoll = rollAt >= 0 ? rollAt : 1e18, tEv = nEv ? ev[0].t : 1e18;
-                double tFrz = frzAt >= 0 ? frzAt : 1e18, tTri = triAt >= 0 ? triAt : 1e18;
-                double t = std::min({tStep, tRoll, tEv, tFrz, tTri});
+                double tFrz = frzAt >= 0 ? frzAt : 1e18, tTri = triAt >= 0 ? triAt : 1e18, tDbl = dblAt >= 0 ? dblAt : 1e18;
+                double t = std::min({tStep, tRoll, tEv, tFrz, tTri, tDbl});
                 double dt = (t - pos) / per;   // samples until the next event
                 if (std::ceil(dt - 1e-9) >= n - i) { render(i, n - i); pos += (n - i) * per; break; }
                 int m = std::max(0, (int)std::ceil(dt - 1e-9));
                 if (m > 0) { render(i, m); i += m; pos += m * per; }
-                if (tFrz <= t) { if (!kbCut) bp->playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
+                if (tDbl <= t) { dblAt = -1; dblHalf = true; onStep(dblK, 0.0); dblHalf = false; }   // DOUBLE: the 16th's second
+                                          // break step
+                else if (tFrz <= t) { if (!kbCut) bp->playAt(frzPos); frzAt += 0.5; }   // FREEZE: its 32nd again
                 else if (tTri <= t) { drumHit(0, 0.85f, false, 0.0f); triAt += 4.0 / 3.0; }   // TRI: an 8th triplet
                 else if (tEv <= tStep && tEv <= tRoll) fireEvent();
                 else if (tRoll <= tStep) rollHit();
@@ -447,6 +450,7 @@ private:
         int np = nextPattern.exchange(-1);
         if (np >= 0) { patternNow.store(np); chooseKick(); chooseBreak(); }
         bp = &brk;
+        dblAt = -1;
         // the pattern lines up with the host's bars: its start the last multiple of its length
         long k = (long)std::floor(p0);
         long M = pats[patternNow.load()].master();
@@ -455,6 +459,7 @@ private:
         if (stepTime(k) < p0 - 1e-9) {
             double frac = (p0 - stepTime(k)) / std::max(1e-9, stepTime(k + 1) - stepTime(k));
             onStep(k, frac);
+            dblHalf = false;             // (DOUBLE: a start in the 16th's second half played that step)
             nextStep = k + 1;
         } else nextStep = k;
         rollAt = -1;
@@ -491,14 +496,19 @@ private:
             k0 = k;
             ps = 0;
         }
-        if (atStart && bState && buildStep(k, ps)) ps = 0;   // (the drop: the pattern from its start)
+        if (atStart && !dblHalf && bState && buildStep(k, ps)) ps = 0;   // (the drop: the pattern from its start)
         patStep.store((int)ps);
         const Pattern& P = pats[patternNow.load()];
         double t16 = stepTime(k), len16 = stepTime(k + 1) - t16;
         float stepLen = (float)(len16 / per);
+        if (mix.breakTime == 3) {   // DOUBLE: the break's second step at the 16th's middle (a start past it: that one)
+            if (dblHalf) { t16 += len16 * 0.5; frac = 0.0; }
+            else if (frac >= 0.5) { dblHalf = true; frac = frac * 2.0 - 1.0; t16 += len16 * 0.5; }
+            else { frac *= 2.0; dblAt = t16 + len16 * 0.5; dblK = k; }
+        }
         if (seqMute.load()) return;   // MIDI ONLY: the notes play
         if (bState == 3) { stopBreak(); rollAt = -1; return; }   // the GAP: nothing
-        if (atStart) {
+        if (atStart && !dblHalf) {
             static const int DL[4] = {L_KICK, L_SNARE, L_HAT, L_CLAP};
             for (int d = 0; d < 4; ++d) {
                 if (bState == 2 && (mix.buildDrums == BD_NONE || (mix.buildDrums == BD_NO_KICK && d == 0))) continue;
@@ -521,16 +531,17 @@ private:
         if (handSlice >= 0) return;
         // BREAK TIME (the FM-1's): HALF the break a step every other 16th at half speed, its lane in its own 16ths; HALF
         // FAST the same speed but the lane at the tempo, one step in two heard. The drums keep the tempo.
-        int bt = mix.breakTime;
-        if (bt && (ps & 1)) return;
-        long bps = bt == 1 ? ps / 2 : ps;
-        double blen16 = bt ? len16 * 2.0 : len16;
-        float bstepLen = bt ? stepLen * 2.0f : stepLen;
+        int bt = mix.breakTime;   // (DOUBLE, 3: two of its steps a 16th, the lane in its own: 2 x the 16th + the half)
+        if ((bt == 1 || bt == 2) && (ps & 1)) return;
+        long bps = bt == 1 ? ps / 2 : bt == 3 ? 2 * ps + (dblHalf ? 1 : 0) : ps;
+        double bk = bt == 3 ? 0.5 : bt ? 2.0 : 1.0;
+        double blen16 = len16 * bk;
+        float bstepLen = stepLen * (float)bk;
         // SHRED: in the fill, STUTTER and DRILL roll, TAPE STOP winds down (no new slice), the others below
         int fz = bState ? -1 : shredZone(bps);
         fillRoll = fz >= 0 && (mix.shredMove == SH_STUTTER || mix.shredMove == SH_DRILL) ? (mix.shredMove == SH_STUTTER ? 3 : 4) : 0;
         if (mix.shredMove == SH_TAPE || tapeOn) {
-            if (fz == 0) { rampBoth(0.0f, (float)(shredSteps(mix.shredLen) * (bt == 1 ? 2 : 1) / per)); tapeOn = true; }
+            if (fz == 0) { rampBoth(0.0f, (float)(shredSteps(mix.shredLen) * (bt == 1 ? 2.0 : bt == 3 ? 0.5 : 1.0) / per)); tapeOn = true; }
             else if (fz < 0 && tapeOn) { rampBoth(halfNow ? 0.5f : 1.0f, 0.003f * fs); tapeOn = false; }
             if (fz > 0 && tapeOn) return;
         }
@@ -619,6 +630,7 @@ private:
         if (!kbCut) bp->play(rollSlice);
         double len = r == 1 ? 2.0 : r == 2 ? 1.0 : r == 3 ? 0.5 : 0.25;   // (4: SHRED's DRILL, 1/64)
         if (mix.breakTime == 1) len *= 2.0;   // (BREAK TIME HALF: the break's own 16ths; HALF FAST the tempo's)
+        if (mix.breakTime == 3) len *= 0.5;   // (DOUBLE: the break's own 16ths, half the tempo's)
         rollAt += len;
     }
     void render(int i, int m) {
@@ -834,7 +846,9 @@ private:
     float kbG = 1.0f, spareG = 0.0f;
     bool kkNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
-    double frzAt = -1, frzPos = 0, triAt = -1;
+    double frzAt = -1, frzPos = 0, triAt = -1, dblAt = -1;   // (dblAt: DOUBLE's half step, of 16th dblK)
+    long dblK = 0;
+    bool dblHalf = false;
     float gateG = 1, gateK = 0.01f;
     DubDelay dub;
     KickParams knobKick, kmem[kKickMems];
