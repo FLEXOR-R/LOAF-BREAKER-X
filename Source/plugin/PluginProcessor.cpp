@@ -527,7 +527,7 @@ void Processor::fm1In(const MidiMessage& msg) {
     int note = msg.getNoteNumber();
     auto padPress = [this](int j, bool d) {   // a black key: held, or (LATCH) a press on, a press off
         if (j < 0 || j >= kPads) return;
-        if (padLatch[j]) { if (d) ctlPad ^= 1u << j; }
+        if (padLatch[j]) { if (d) ctlPad = kickSolo(ctlPad ^ 1u << j, j); }
         else ctlPad = d ? ctlPad | 1u << j : ctlPad & ~(1u << j);
         engine.liveMidi.store(padMask(padMidi | ctlPad));
     };
@@ -619,9 +619,18 @@ uint32_t Processor::padMask(uint32_t on) const {
         if ((on >> i) & 1u) m |= lbx::pfBit(padFn[i].load());
     return m & ~lbx::pfBit(lbx::PF_NONE);
 }
+// X2, X4 and TRI latched: one on at a time (the firmware's x2_solo, 14 Dec 2026): key j latched on turns off the other
+// latched keys doing one of the three in the same set (the window's, the FM-1's); their LATCH kept
+uint32_t Processor::kickSolo(uint32_t on, int j) const {
+    auto kx = [](int f) { return f == lbx::PF_X2 || f == lbx::PF_X4 || f == lbx::PF_TRI; };
+    if (!((on >> j) & 1u) || !kx(padFn[j].load())) return on;
+    for (int i = 0; i < kPads; ++i)
+        if (i != j && padLatch[i] && kx(padFn[i].load())) on &= ~(1u << i);
+    return on;
+}
 void Processor::padSet(int i, bool on) {
     if (i < 0 || i >= kPads) return;
-    if (padLatch[i]) { if (on) padUi ^= 1u << i; }   // latched: each press on, then off
+    if (padLatch[i]) { if (on) padUi = kickSolo(padUi ^ 1u << i, i); }   // latched: each press on, then off
     else padUi = on ? padUi | 1u << i : padUi & ~(1u << i);
     engine.liveUi.store(padMask(padUi));
 }

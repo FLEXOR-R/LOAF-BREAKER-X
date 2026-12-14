@@ -94,6 +94,7 @@ public:
     bool padIsOn(int i) const { return (padUi >> i) & 1u; }
     void setPadFn(int i, int fn) { padFn[i].store((uint8_t)fn); padOff(i); }
     void setPadLatch(int i, bool l) { padLatch[i] = l; padOff(i); }
+    uint32_t kickSolo(uint32_t on, int j) const;   // X2 X4 TRI latched: one at a time
     void padOff(int i) { padUi &= ~(1u << i); engine.liveUi.store(padMask(padUi)); }
     juce::File exportMidi(int pattern, int bars);   // the pattern as a .mid (a temporary file, to drag into the DAW)
     static juce::File presetFolder();               // Documents/LOAF BREAKER X/Presets

@@ -96,7 +96,8 @@ the rule) CRUSH (32 levels, a rounded staircase) and DIST (tanh 5x) at 4x betwee
 PUMP (the ARP's DUCK: down at each beat, back over it, from the engine's `pos`); 5 ms fades; none on: untouched. PF_*
 is 32 now: the live masks' bits are full (static_assert), another function needs 64-bit masks. The processor: `padFn[12]` / `padLatch[12]` (the FM-1's FLEXOR LAYOUT: R8 R16 R32 DUB RISE TRI X4
 X2 GAT CHS KIL KBR; TRI X4 X2 CHS KIL KBR latched), the
-state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). The window: the BLACK KEYS row,
+state's PADS child, `padSet` (the window), MIDI notes 16-27 (`padMidi`, the audio thread). X2 X4 TRI latched one on at a time (14 Dec 2026,
+the firmware's x2_solo): `kickSolo` in padSet (padUi) and the FM-1's padPress (ctlPad), each set on its own thread. The window: the BLACK KEYS row,
 a right click `padMenu` (by family, LATCH), `padLook`. lbx_render tests each function on a ramp break; lbx_snap the
 latch, MIDI and the state.
 

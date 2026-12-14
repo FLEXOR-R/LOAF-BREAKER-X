@@ -97,6 +97,26 @@ int main(int argc, char** argv) {
     p->padSet(4, true);
     CHECK(p->engine.liveUi.load() == lbx::pfBit(lbx::PF_RISE), "key 5 isn't RISE");
     p->padSet(4, false);
+    // X2 X4 TRI latched (keys 8 7 6): one on at a time; one held without LATCH over a latched one leaves it
+    {
+        auto lu = [&] { return p->engine.liveUi.load(); };
+        uint32_t X2 = lbx::pfBit(lbx::PF_X2), X4 = lbx::pfBit(lbx::PF_X4), TRI = lbx::pfBit(lbx::PF_TRI);
+        p->padSet(7, true); p->padSet(7, false);
+        p->padSet(6, true); p->padSet(6, false);
+        CHECK(lu() == X4, "X4 latched didn't turn X2 off (%u)", lu());
+        p->padSet(5, true); p->padSet(5, false);
+        CHECK(lu() == TRI, "TRI latched didn't turn X4 off (%u)", lu());
+        p->padSet(5, true); p->padSet(5, false);
+        p->setPadLatch(6, false);
+        p->padSet(7, true); p->padSet(7, false);
+        p->padSet(6, true);
+        CHECK(lu() == (X2 | X4), "X4 held turned X2 latched off (%u)", lu());
+        p->padSet(6, false);
+        CHECK(lu() == X2, "X2 latched gone after X4 held (%u)", lu());
+        p->padSet(7, true); p->padSet(7, false);
+        p->setPadLatch(6, true);
+        CHECK(lu() == 0, "the kick keys left on (%u)", lu());
+    }
     {
         AudioBuffer<float> b2(2, blk);
         MidiBuffer m2;
