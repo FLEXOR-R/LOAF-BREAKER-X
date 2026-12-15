@@ -379,7 +379,7 @@ int main(int argc, char** argv) {
         CHECK(withH > withoutH + 15, "HARMONICS added nothing");
     }
 
-    // BREAK MIX: the break's snares +12 dB (ALWAYS), its kicks untouched; WITH KICK does nothing once the kicks are
+    // BREAK MIX: the break's snares +12 dB (ALWAYS), its kicks untouched; KICK PLAYS does nothing once the kicks are
     // killed; ON 5+13 only the snares on the 5th and 13th 16ths; a level at its bottom silences its role
     {
         auto energy = [&](const char* bs, const char* bk, float snDb, int active, bool kill, float kDb = 0) {
@@ -402,10 +402,10 @@ int main(int argc, char** argv) {
         double s513 = energy("....x...", none, 12, BM_ON_5_13, false), s6 = energy("......x.", none, 12, BM_ON_5_13, false);
         double s513f = energy("....x...", none, 0, BM_ON_5_13, false), s6f = energy("......x.", none, 0, BM_ON_5_13, false);
         auto db = [](double a, double b) { return (float)(10 * std::log10(a / b)); };
-        std::printf("BREAK MIX: snares +12 dB heard %+.1f dB, a kick slice %+.1f dB; WITH KICK, kicks killed %+.1f dB; ON 5+13 the 5th %+.1f, the 7th %+.1f; off %s\n",
+        std::printf("BREAK MIX: snares +12 dB heard %+.1f dB, a kick slice %+.1f dB; KICK PLAYS, kicks killed %+.1f dB; ON 5+13 the 5th %+.1f, the 7th %+.1f; off %s\n",
                     db(up, flat), db(kSn, kFlat), db(killed, flat), db(s513, s513f), db(s6, s6f), offSn < flat * 1e-4 ? "silent" : "heard");
         CHECK(std::fabs(db(up, flat) - 12) < 1.5f && std::fabs(db(kSn, kFlat)) < 0.3f, "BREAK MIX's snare level isn't its own");
-        CHECK(std::fabs(db(killed, flat)) < 0.3f, "WITH KICK acted with the kicks killed");
+        CHECK(std::fabs(db(killed, flat)) < 0.3f, "KICK PLAYS acted with the kicks killed");
         CHECK(db(s513, s513f) > 9 && std::fabs(db(s6, s6f)) < 0.3f, "ON 5+13 isn't on the 5th alone");
         CHECK(offSn < flat * 1e-4, "a level at its bottom didn't silence its role");
     }

@@ -156,7 +156,7 @@ inline const char* buildGapName(int g) { static const char* N[6] = {"OFF", "1/16
 enum KbrMode { KB_CUT, KB_FADE, KB_N };
 enum BreakMixActive { BM_OFF, BM_WITH_KICK, BM_NO_KICK, BM_ALWAYS, BM_ON_KICK, BM_ON_5_13, BM_N };
 inline const char* bmActiveName(int i) {
-    static const char* N[BM_N] = {"OFF", "WITH KICK", "NO KICK", "ALWAYS", "ON KICK", "ON 5+13"};
+    static const char* N[BM_N] = {"OFF", "KICK PLAYS", "KICK KILLED", "ALWAYS", "ON KICK", "ON 5+13"};
     return N[i < 0 || i >= BM_N ? 0 : i];
 }
 inline float bmGain(float db) { return db <= -29.9f ? 0.0f : std::pow(10.0f, db / 20.0f); }

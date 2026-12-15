@@ -63,7 +63,7 @@ FILTER; a drum's name its window. lbx_snap opens each; lbx_shots draws each (08_
 
 BREAK MIX (the firmware's, 7 Dec 2026): Breaks.h a voice takes its slice's role at play (S, then K, then H), its level
 `roleG` glided 25 ms from `setRoleGains`; PlayOpt.mixRoles narrows it (ON KICK: a kick step; ON 5+13: the snare on
-the 5th / 13th 16ths); MixParams bm* in dB (-30 OFF), bmActive OFF WITH KICK NO KICK ALWAYS ON KICK ON 5+13 (ON 5+13
+the 5th / 13th 16ths); MixParams bm* in dB (-30 OFF), bmActive OFF KICK PLAYS KICK KILLED (WITH KICK, NO KICK until 15 Dec 2026, the firmware's 0.9.134) ALWAYS ON KICK ON 5+13 (ON 5+13
 with the kicks, as the FM-1's). Window `brkmix` (BreakMixView: the break in its roles' colours at their levels, three
 faders, ACTIVE as buttons), its chip beside KEEP PITCH. Panels.cpp's Box: `owned` before `layout` (attachments in a
 layout go before their sliders; the other order crashed on close).

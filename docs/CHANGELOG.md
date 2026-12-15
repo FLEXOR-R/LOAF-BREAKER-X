@@ -1,9 +1,12 @@
 # LOAF BREAKER X (VST-X): changelog
 
-## 0.1.2 (coming)
+## 0.1.2 (15 December 2026)
 
 - **X2, X4 and TRI latched: one on at a time**: latching one turns the other latched one off (its LATCH stays as set);
   one held without LATCH plays over it and leaves it on.
+- **BREAK MIX's ACTIVE renamed**: WITH KICK is now KICK PLAYS (the levels heard only while the kicks play) and NO KICK
+  is KICK KILLED (only while the kicks are killed), so they no longer read like ON KICK (the FM-1's 0.9.134). The same
+  settings: a project keeps its choice.
 
 ## 0.1.1 (14 December 2026)
 

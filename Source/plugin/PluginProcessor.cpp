@@ -130,7 +130,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     f("bm_snare", "Break Mix Snares", -30.0f, 12.0f, 0.0f, 1.0f, "dB");
     f("bm_hat", "Break Mix Hats", -30.0f, 12.0f, 0.0f, 1.0f, "dB");
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"bm_active", 1}, "Break Mix Active",
-                                                       StringArray{"OFF", "WITH KICK", "NO KICK", "ALWAYS", "ON KICK", "ON 5+13"}, 0));
+                                                       StringArray{"OFF", "KICK PLAYS", "KICK KILLED", "ALWAYS", "ON KICK", "ON 5+13"}, 0));
     pct("b_reso", "Break Filter Reso", 0.2f);
     pct("x_amt", "Cross Amount", 0.0f);
     f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
