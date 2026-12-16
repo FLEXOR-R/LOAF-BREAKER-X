@@ -12,6 +12,8 @@
 - **The DUCK's SPARE: RAISED**: a fifth choice, as the FM-1's: each of the break's kicks, snares and hats is let
   through the duck as far as BREAK MIX raises it (+12 dB: whole, +6 dB: half way, 0 dB or lower: ducked). With BREAK
   MIX not heard, RAISED ducks everything, as OFF.
+- **CROSS on BRK MIX SNARE**: a fifth ON, as the FM-1's BRK MIX: the kick gives way only to the break's snares BREAK
+  MIX raises (BREAK MIX heard, its SNARE above 0 dB).
 
 ## 0.1.2 (15 December 2026)
 

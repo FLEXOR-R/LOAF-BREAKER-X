@@ -128,7 +128,7 @@ struct MixParams {
     float crossAmt = 0;      // 0..1 how far it goes down (0: off)
     float crossLen = 30;     // ms held down
     float crossRet = 40;     // ms back
-    int crossOn = 0;         // 0 the break's snares, 1 the SNARE lane, 2 both, 3 any hit
+    int crossOn = 0;         // 0 the break's snares, 1 the SNARE lane, 2 both, 3 any hit, 4 the break's snares BREAK MIX raises
     // BREAK MIX: the break's own kicks, snares, hats louder or quieter (dB; -30 off), and when (BM_*)
     float bmKick = 0, bmSnare = 0, bmHat = 0;
     int bmActive = 0;
@@ -184,7 +184,11 @@ inline const char* padLong(int f) {
     return N[f < 0 || f >= PF_N ? 0 : f];
 }
 constexpr uint32_t pfBit(int f) { return 1u << f; }
-inline const char* crossOnName(int i) { static const char* N[4] = {"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}; return N[i & 3]; }
+enum CrossOn { XO_BREAK, XO_LANE, XO_BOTH, XO_ANY, XO_BRKMIX, XO_N };
+inline const char* crossOnName(int i) {
+    static const char* N[XO_N] = {"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT", "BRK MIX SNARE"};
+    return N[i < 0 || i >= XO_N ? 0 : i];
+}
 
 class Engine {
 public:
@@ -298,6 +302,7 @@ public:
             }
             const float db[3] = {mix.bmKick, mix.bmSnare, mix.bmHat};   // (the DUCK's SPARE RAISED: each role's share)
             for (int k = 0; k < 3; ++k) bmShare[k] = on ? std::clamp(db[k] / 12.0f, 0.0f, 1.0f) : 0.0f;
+            bmSnUp = on && mix.bmSnare > 0.0f;   // (CROSS's BRK MIX SNARE: the snares BREAK MIX raises)
         }
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         duckRel = 1.0f - std::exp(-1.0f / (std::max(5.0f, mix.duckRelMs) * 0.001f * fs));
@@ -432,6 +437,8 @@ private:
         if (!b || mix.crossAmt <= 0) return;
         bool sn = sl >= 0 && sl < 128 && (b->roles[(size_t)sl] & R_S);
         if ((sn && (mix.crossOn == 0 || mix.crossOn == 2)) || mix.crossOn == 3) crossSnare();
+        else if (mix.crossOn == XO_BRKMIX && bmSnUp && bp->roleSounding() == 2) crossSnare();   // (raised as a snare: its
+                                                                       // role as BREAK MIX takes it, ON KICK / ON 5+13 too)
     }
     int64_t near() const { return (int64_t)(0.0125f * fs); }
     void crossStart() {
@@ -852,7 +859,8 @@ private:
     bool chsNow = false;
     bool kbCut = false;
     float kbG = 1.0f, spareG = 0.0f;
-    float bmShare[3] = {0, 0, 0};   // BREAK MIX's kick, snare, hat as heard, dB / 12 from 0 to 1 (D SPARE RAISED)
+    float bmShare[3] = {0, 0, 0};
+    bool bmSnUp = false;   // BREAK MIX's kick, snare, hat as heard, dB / 12 from 0 to 1 (D SPARE RAISED)
     bool kilNow = false, kkNow = false, kdNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1, dblAt = -1;   // (dblAt: DOUBLE's half step, of 16th dblK)

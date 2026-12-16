@@ -133,6 +133,12 @@ while BREAK MIX isn't heard), the slice sounding's BREAK MIX role (`roleSounding
 leave it out). lbx_render: snare +12 whole, hat +6 half spared, kick 0 dB as OFF, BREAK MIX OFF as OFF. duck_spare's
 fifth choice: an older project keeps its index; a DAW's automation of it (normalised) shifts.
 
+CROSS's ON (16 Dec 2026): MixParams.crossOn `XO_*` BREAK SNARE, SNARE LANE, BOTH SNARES, ANY HIT, BRK MIX SNARE (the
+FM-1's BRK MIX: a break slice the step begins that BREAK MIX raises as a snare, `bmSnUp` BREAK MIX heard with its SNARE
+above 0 dB and the voice's role 2 as BREAK MIX takes it, so ON KICK / ON 5+13 leave out the snares they leave out); the
+FM-1's SN+GHOST has no twin (no PERC role here). Parameter x_on's fifth choice. lbx_render: crossed at +6, not at 0 dB,
+nor BREAK MIX OFF, nor KICK KILLED with the kicks playing.
+
 Each pattern its break (7 Dec 2026): Pattern.brkA (0 the selector's); Engine.h `patA[16]` / `patB[16]` (the processor,
 each block, from the audio thread's patterns through `slots`), `chooseBreak` each block and as a pattern comes in (its
 first step plays the new break); Breaks.h each Voice keeps the Break it began on (`b`, its speed `speedOf(b)`): another

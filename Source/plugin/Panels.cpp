@@ -1711,7 +1711,7 @@ Box* gainBox(Processor& p, GainCurve::What what, int w, int h) {
         on = b->add(new Selector());
         on->label = "ON"; on->labelW = 22;
         on->text = [&p] { return String(lbx::crossOnName((int)pnl::get(p, "x_on"))); };
-        on->step = [&p](int d, bool) { pnl::set(p, "x_on", (float)(((int)pnl::get(p, "x_on") + d + 4) % 4)); };
+        on->step = [&p](int d, bool) { pnl::set(p, "x_on", (float)(((int)pnl::get(p, "x_on") + d + lbx::XO_N) % lbx::XO_N)); };
     } else if (what == GainCurve::DUCK) {
         knobRow(*b, p, {{"duck", "DEPTH", false}, {"duck_rel", "RELEASE", false}}, th::accent, *ks);
         on = b->add(new Selector());   // SPARE: the break's snares and / or hats left whole by the duck; RAISED: each role

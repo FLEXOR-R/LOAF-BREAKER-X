@@ -330,14 +330,15 @@ int main(int argc, char** argv) {
 
     // CROSS: a kick under a break snare gives way to it (the kick on its own output, its first 25 ms)
     {
-        auto kickEnergy = [&](float amt, bool withSnare) {
+        auto kickEnergy = [&](float amt, bool withSnare, int xOn = XO_BREAK, int bmAct = BM_OFF, float bmSn = 0) {
             auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
             Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
             lane(p, L_BREAK, "________________"); lane(p, L_KICK, "x...............");
             if (withSnare) lane(p, L_BS, "x...............");
             g->queue.push(0, p); g->wantBreak.store(&br[0]);
             KickParams k = dry; k.decayMs = 300; g->setKick(k);
-            MixParams m = quiet; m.crossAmt = amt; m.crossLen = 30; m.crossRet = 40; m.crossOn = 0; g->setMix(m);
+            MixParams m = quiet; m.crossAmt = amt; m.crossLen = 30; m.crossRet = 40; m.crossOn = xOn;
+            m.bmActive = bmAct; m.bmSnare = bmSn; g->setMix(m);
             g->stemOn[0].store(true);
             Transport t2 = host;
             double e = 0;
@@ -358,6 +359,12 @@ int main(int argc, char** argv) {
                     (float)(10 * std::log10(alone.first / off.first)));
         CHECK(db < -10.0f && on.second == 1, "CROSS didn't lower the kick (%.1f dB)", db);
         CHECK(std::fabs(10 * std::log10(alone.first / off.first)) < 0.5, "CROSS lowered a kick with no snare");
+        // BRK MIX SNARE (the FM-1's BRK MIX): only the break's snares BREAK MIX raises (heard, its SNARE above 0 dB)
+        int bmUp = kickEnergy(0.9f, true, XO_BRKMIX, BM_ALWAYS, 6).second, bm0 = kickEnergy(0.9f, true, XO_BRKMIX, BM_ALWAYS, 0).second,
+            bmOff = kickEnergy(0.9f, true, XO_BRKMIX, BM_OFF, 6).second, bmKk = kickEnergy(0.9f, true, XO_BRKMIX, BM_NO_KICK, 6).second;
+        std::printf("CROSS on BRK MIX SNARE: snare +6 dB %d crossed, 0 dB %d, BREAK MIX off %d, KICK KILLED with the kicks on %d\n",
+                    bmUp, bm0, bmOff, bmKk);
+        CHECK(bmUp == 1 && bm0 == 0 && bmOff == 0 && bmKk == 0, "CROSS's BRK MIX SNARE");
     }
     // the tail: CLEAN leaves a sine after TAIL AT, CHOP ends it, DIRTY bends it more as it goes; HARMONICS add the body's
     // 2nd. Measured as the share of the energy above 1.5 x the fundamental, in a window

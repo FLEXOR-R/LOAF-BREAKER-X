@@ -135,7 +135,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     pct("x_amt", "Cross Amount", 0.0f);
     f("x_len", "Cross Length", 2.0f, 200.0f, 30.0f, 40.0f, "ms");
     f("x_ret", "Cross Return", 2.0f, 200.0f, 40.0f, 40.0f, "ms");
-    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"x_on", 1}, "Cross On", StringArray{"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"x_on", 1}, "Cross On", StringArray{"BREAK SNARE", "SNARE LANE", "BOTH SNARES", "ANY HIT", "BRK MIX SNARE"}, 0));
     // the FX chain: four slots, all empty to start
     for (int i = 1; i <= 4; ++i) {
         String n(i), id = "fx" + n;
