@@ -859,8 +859,8 @@ private:
     bool chsNow = false;
     bool kbCut = false;
     float kbG = 1.0f, spareG = 0.0f;
-    float bmShare[3] = {0, 0, 0};
-    bool bmSnUp = false;   // BREAK MIX's kick, snare, hat as heard, dB / 12 from 0 to 1 (D SPARE RAISED)
+    float bmShare[3] = {0, 0, 0};   // BREAK MIX's kick, snare, hat as heard, dB / 12 from 0 to 1 (D SPARE RAISED)
+    bool bmSnUp = false;            // BREAK MIX heard and its SNARE above 0 dB (CROSS on BRK MIX SNARE)
     bool kilNow = false, kkNow = false, kdNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1, dblAt = -1;   // (dblAt: DOUBLE's half step, of 16th dblK)
