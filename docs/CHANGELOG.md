@@ -1,5 +1,12 @@
 # LOAF BREAKER X (VST-X): changelog
 
+## 0.1.3 (coming)
+
+- **No more clicks when slices start close together**: a new slice never takes a voice still fading out (notes played
+  together in MIDI ONLY, a key pressed right after a step, a ratchet at a fast tempo) and a fade starts from the level
+  the slice has, even if it is still fading in (the FM-1's rolls fix of 16 December 2026). Everything else sounds
+  sample for sample as before.
+
 ## 0.1.2 (15 December 2026)
 
 - **X2, X4 and TRI latched: one on at a time**: latching one turns the other latched one off (its LATCH stays as set);

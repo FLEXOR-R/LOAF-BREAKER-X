@@ -170,6 +170,30 @@ int main(int argc, char** argv) {
         }
         CHECK(bad == 0, "steps off the host's grid: %d of 19", bad);
     }
+    // a new slice never cuts one still sounding (the FM-1's rolls fix of 16 Dec 2026): on a break whose slices are each a
+    // level of their own (0.05 + 0.01 a slice), three starts at the same sample (MIDI ONLY's notes together), one 0.5 ms
+    // after another (its fade-in not done), one 1 ms after a stop (its fade-out under way): the sum moves no faster than
+    // the fades themselves (at most 0.14 / 48 a sample here), never a step (0.03 to 0.08 before)
+    {
+        static Break dc;
+        dc.name = "steps"; dc.bpm = 120; dc.bars = 2; dc.rate = (float)fs;
+        dc.l.assign((size_t)fs * 4, 0.0f);
+        for (size_t i = 0; i < dc.l.size(); ++i) dc.l[i] = 0.05f + 0.01f * (float)(i * 32 / dc.l.size());
+        dc.r = dc.l;
+        BreakPlayer p; p.prepare((float)fs); p.setBreak(&dc); p.setSpeed(120, 0);
+        std::vector<float> l((size_t)fs / 2), r((size_t)fs / 2);
+        int at = 0;
+        auto go = [&](int n) { p.render(l.data() + at, r.data() + at, n, 1.0f); at += n; };
+        p.play(0); go(2000);
+        p.play(5); p.play(9); go(2000);             // together
+        p.play(3); go(fs / 2000); p.play(4); go(2000);   // 0.5 ms apart
+        p.stop(); go(fs / 1000); p.play(7); go(2000);    // 1 ms after a stop
+        float jump = 0;
+        int where = 0;
+        for (int i = 1; i < at; ++i) if (std::fabs(l[(size_t)i] - l[(size_t)i - 1]) > jump) { jump = std::fabs(l[(size_t)i] - l[(size_t)i - 1]); where = i; }
+        CHECK(jump < 0.005f, "a start cut a voice still sounding: a step of %.4f at sample %d", jump, where);
+        std::printf("starts close together: largest step %.4f (the fades' own up to 0.003)\n", jump);
+    }
     // a ratchet: x4 on the first step, four kicks in that 16th
     {
         auto g = std::make_unique<Engine>(); g->prepare(fs, 256);

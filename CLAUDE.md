@@ -27,7 +27,9 @@ road in docs/ROADMAP.md. The repository: FLEXOR-R/LOAF-BREAKER-X (public and ren
   a sample layer before the PRE EQ), Drums.h (SNARE HAT CLAP; the hat's squares PolyBLEP; a sample instead,
   Sample.h's OneShot), Breaks.h (1-8 bars of even slices, `roles` the Slice Map K S H by `analyse`: each slice's
   attack by band, lows under 130 Hz, the body round 700 Hz (1.8 kHz missed SATAN's snares), highs over 6.5 kHz; `guess`
-  the bars and tempo; two voices cross-faded 3 ms, positions in double, read through Resample.h's SincBank (cutoff
+  the bars and tempo; the voice playing fades out over 3 ms as the new one fades in over 1 (six voices: a start never
+  takes one still sounding, `freeVoice`; a fade from the level the voice has, `fadeOut`; 16 Dec 2026, the firmware's
+  rolls fix), positions in double, read through Resample.h's SincBank (cutoff
   following the speed), KEEP PITCH, PlayOpt pitch / reversed / BFX_*), Engine.h (the Pattern: 9 lanes
   L_BREAK L_BK L_BS L_BH L_BFX L_KICK L_SNARE L_HAT L_CLAP, each `len` 1-64, Step v vel chance pitch rat flags; the
   B. lanes win over BREAK, S then K then H, PICK; ratchets as timed events; PatternQueue: whole patterns from the UI,

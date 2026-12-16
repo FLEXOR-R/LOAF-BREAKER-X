@@ -2,7 +2,9 @@
 // to 8 bars, 128). Each slice has its roles, K S H (the Slice Map: worked out at load, changed by hand), so a step can
 // ask for "a snare of the break" rather than a number. A slice starts from its beginning at the tempo's speed (the
 // break stays on the beat whatever the tempo), forwards or reversed, pitched, its speed ramped (TAPE, RISE, DIVE) or
-// gated (CUT). Two voices cross-fade 3 ms at every new slice, so a cut never clicks. Read through a windowed sinc whose
+// gated (CUT). The voice playing fades out over 3 ms at every new slice while the new one fades in over 1, so a cut
+// never clicks; a start never takes a voice still sounding (several starts within 3 ms: MIDI ONLY's notes together, a
+// key right after a step, a ratchet at the top of the tempo), and a fade begins from the level the voice has. Read through a windowed sinc whose
 // cutoff follows the speed (Resample.h): sped up or pitched up, nothing folds back. KEEP PITCH: the slices at their own
 // speed whatever the tempo (each still starts on its step), so a break plays at 230 BPM without going up.
 #pragma once
@@ -118,7 +120,7 @@ struct PlayOpt {
 
 class BreakPlayer {
 public:
-    void prepare(float sampleRate) { fs = sampleRate; v[0].on = v[1].on = false; }
+    void prepare(float sampleRate) { fs = sampleRate; for (Voice& x : v) x.on = false; }
     // another break: what sounds fades out over 3 ms reading its own (each voice keeps the break it began on)
     void setBreak(const Break* b) { if (b != br) { br = b; stop(); } }
     const Break* get() const { return br; }
@@ -138,8 +140,8 @@ public:
         int ns = br->slices();
         s = ((s % ns) + ns) % ns;
         Voice& old = v[cur];
-        if (old.on) { old.fade = 1.0f; old.fading = true; }
-        cur ^= 1;
+        fadeOut(old);
+        cur = freeVoice();
         Voice& n = v[cur];
         float st = br->sliceStart(s), w = br->sliceStart(s + 1) - st;
         n = Voice();
@@ -170,20 +172,21 @@ public:
     float speedMul() const { return mul; }
     // an effect on what already sounds (a step that starts nothing)
     void fxNow(int fx, float stepLen) { if (v[cur].on && !v[cur].fading) applyFx(v[cur], fx, stepLen); }
-    void stop() { for (Voice& x : v) if (x.on) { x.fade = 1.0f; x.fading = true; } }
+    void stop() { for (Voice& x : v) fadeOut(x); }
     // BREAK MIX's levels (kick, snare, hat slices), reached over ~80 ms
     void setRoleGains(float k, float sn, float h) { roleT[0] = k; roleT[1] = sn; roleT[2] = h; }
     float roleGain(int r) const { return roleG[r]; }
     // adds into l, r
     void render(float* l, float* r, int n, float gain) {
         const SincBank& sb = SincBank::get();
-        double vsp[2] = {v[0].on ? speedOf(v[0].b) : 0.0, v[1].on ? speedOf(v[1].b) : 0.0};
+        double vsp[kVoices];
+        for (int vi = 0; vi < kVoices; ++vi) vsp[vi] = v[vi].on ? speedOf(v[vi].b) : 0.0;
         const float rk = 1.0f - std::exp(-1.0f / (0.025f * fs));
         for (int i = 0; i < n; ++i) {
             for (int r = 0; r < 3; ++r) roleG[r] += (roleT[r] - roleG[r]) * rk;
             if (std::fabs(mul - mulT) > 1e-7f) { mul += mulStep; if ((mulStep > 0 && mul > mulT) || (mulStep < 0 && mul < mulT)) mul = mulT; }
             float a = 0, b = 0;
-            for (int vi = 0; vi < 2; ++vi) {
+            for (int vi = 0; vi < kVoices; ++vi) {
                 Voice& x = v[vi];
                 if (!x.on) continue;
                 const Break* xb = x.b;
@@ -199,7 +202,7 @@ public:
                     x.in = std::min(1.0f, x.in + 1.0f / (0.001f * fs));
                     g *= x.in;
                 }
-                if (x.gate > 0 && --x.gate == 0) { x.fade = 1.0f; x.fading = true; }
+                if (x.gate > 0 && --x.gate == 0) fadeOut(x);
                 double step = vsp[vi] * x.rate * mul;
                 int ti = sb.pick(step);
                 a += sb.read(xb->l.data(), len, x.pos, ti) * g;
@@ -208,7 +211,7 @@ public:
                 x.rate = std::max(0.0f, x.rate + x.rateD) * x.rateM;
                 if (x.rampLeft > 0 && --x.rampLeft == 0) {
                     x.rateD = 0; x.rateM = 1;
-                    if (x.rate <= 0.0005f) { x.fade = 1.0f; x.fading = true; }
+                    if (x.rate <= 0.0005f) fadeOut(x);
                 }
                 if (x.pos >= bl) x.pos -= bl;   // runs on round the loop until the next step, either way
                 else if (x.pos < 0) x.pos += bl;
@@ -227,6 +230,18 @@ private:
         uint8_t roles = 0;  // the slice's own (R_*: the DUCK's SPARE)
         const Break* b = nullptr;   // the break it reads (another may come in while it fades)
     };
+    // a voice's fade out begins from where its level is (its fade in may not be done); one already fading goes on
+    static void fadeOut(Voice& x) { if (x.on && !x.fading) { x.fade = x.in; x.fading = true; } }
+    // the voice a new slice takes: the one after the voice playing when it is free (two voices taking turns, as
+    // always), else any free one, else the quietest of those fading
+    int freeVoice() const {
+        int n = cur ^ 1;
+        if (!v[n].on) return n;
+        for (int i = 0; i < kVoices; ++i) if (i != cur && !v[i].on) return i;
+        int q = n;
+        for (int i = 0; i < kVoices; ++i) if (i != cur && v[i].fade < v[q].fade) q = i;
+        return q;
+    }
     static void applyFx(Voice& x, int fx, float stepLen) {
         float L = std::max(stepLen, 64.0f);
         switch (fx) {
@@ -245,7 +260,8 @@ private:
     double speed = 1, spPitch = 1;
     float spTempo = 170;
     bool spKeep = false;
-    Voice v[2];
+    static constexpr int kVoices = 6;   // the voice playing and up to five still fading out
+    Voice v[kVoices];
     int cur = 0;
 };
 
