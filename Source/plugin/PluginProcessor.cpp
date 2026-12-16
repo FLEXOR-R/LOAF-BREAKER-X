@@ -167,7 +167,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_move", 1}, "Shred Move", StringArray{"STUTTER", "DRILL", "REVERSE", "TAPE STOP", "OCT UP", "SNARE RUSH"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_every", 1}, "Shred Every", StringArray{"BY THE KEY", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"shr_len", 1}, "Shred Length", StringArray{"1/4 BAR", "1/2 BAR", "1 BAR"}, 0));
-    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"duck_spare", 1}, "Duck Spare", StringArray{"OFF", "SNARES", "HATS", "SNARES + HATS"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"duck_spare", 1}, "Duck Spare", StringArray{"OFF", "SNARES", "HATS", "SNARES + HATS", "RAISED"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"r_start", 1}, "Rolls Start", StringArray{"NEXT 16TH", "NOW", "NEXT 8TH", "NEXT BEAT"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kbr_mode", 1}, "Kill Break Mode", StringArray{"CUT", "FADE"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kil_link", 1}, "Kill Kick Link", StringArray{"OFF", "FX 1", "FX 2", "FX 3", "FX 4"}, 0));

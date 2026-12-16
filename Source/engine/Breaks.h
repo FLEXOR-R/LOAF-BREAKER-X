@@ -128,6 +128,8 @@ public:
     float position() const { const Voice& c = v[cur]; return br && c.on && br->len() ? (float)(c.pos / br->len()) : -1.0f; }
     uint8_t rolesSounding() const { return v[cur].on && !v[cur].fading ? v[cur].roles : 0; }   // (R_*)
     int sliceSounding() const { return v[cur].on && !v[cur].fading ? v[cur].slice : -1; }
+    // the BREAK MIX level the slice sounding takes: 1 kick, 2 snare, 3 hat, 0 none (the DUCK's SPARE RAISED)
+    int roleSounding() const { return v[cur].on && !v[cur].fading ? v[cur].role : 0; }
     // the speed: the tempo over the break's (KEEP PITCH: none of it), times the file's rate over ours, times the pitch
     void setSpeed(float tempo, float pitchSemis, bool keepPitch = false) {
         spTempo = tempo; spKeep = keepPitch; spPitch = std::exp2(pitchSemis / 12.0);

@@ -113,7 +113,8 @@ struct MixParams {
     float tempo = 170;       // the tempo when the host doesn't give one
     bool brkKeep = false;    // KEEP PITCH: the break's slices at their own speed whatever the tempo
     float duckRelMs = 70;    // how fast the break comes back after a kick
-    int duckSpare = 0;       // DS_*: the break's slices of those roles left whole by the DUCK (the FM-1's D SPARE)
+    int duckSpare = 0;       // DS_*: the break's slices of those roles left whole by the DUCK (the FM-1's D SPARE);
+                             // RAISED: each as far as BREAK MIX raises its role (+12 dB whole, +6 half, 0 dB or under none)
     // BUILD and DROP (the FM-1's): from the next bar, BARS long; the break's rolls faster each part and / or RISE; the
     // drums kept or quiet; a GAP of silence; the DROP on AFTER's pattern from its start
     int buildBars = 2, buildStyle = 0, buildDrums = 0, buildGap = 2, buildAfter = 0;
@@ -144,7 +145,7 @@ struct MixParams {
 };
 enum KilWhat { KW_KICKS, KW_DRUMS, KW_ALL, KW_N };   // the kicks, the drums (snare hat clap), both
 enum RollStart { RS_GRID, RS_NOW, RS_8TH, RS_BEAT, RS_N };
-enum DuckSpare { DS_OFF, DS_SNARE, DS_HAT, DS_BOTH, DS_N };
+enum DuckSpare { DS_OFF, DS_SNARE, DS_HAT, DS_BOTH, DS_RAISED, DS_N };
 enum BuildStyle { BS_BOTH, BS_ROLLS, BS_RISE, BS_N };
 enum ShredMove { SH_STUTTER, SH_DRILL, SH_REVERSE, SH_TAPE, SH_OCT, SH_RUSH, SH_N };
 inline const char* shredName(int i) {
@@ -295,6 +296,8 @@ public:
                 if (on) p2->setRoleGains(bmGain(mix.bmKick), bmGain(mix.bmSnare), bmGain(mix.bmHat));
                 else p2->setRoleGains(1, 1, 1);
             }
+            const float db[3] = {mix.bmKick, mix.bmSnare, mix.bmHat};   // (the DUCK's SPARE RAISED: each role's share)
+            for (int k = 0; k < 3; ++k) bmShare[k] = on ? std::clamp(db[k] / 12.0f, 0.0f, 1.0f) : 0.0f;
         }
         per = bpm / 60.0 * 4.0 / fs;   // 16ths a sample
         duckRel = 1.0f - std::exp(-1.0f / (std::max(5.0f, mix.duckRelMs) * 0.001f * fs));
@@ -366,6 +369,7 @@ public:
         // break's own delay (kKickLag) is short beside it
         uint8_t spMask = mix.duckSpare == DS_SNARE ? R_S : mix.duckSpare == DS_HAT ? R_H : mix.duckSpare == DS_BOTH ? (uint8_t)(R_S | R_H) : 0;
         float spT = spMask && (bp->rolesSounding() & spMask) ? 1.0f : 0.0f, spK = 1.0f - std::exp(-1.0f / (0.005f * fs));
+        if (mix.duckSpare == DS_RAISED) { int ro = bp->roleSounding(); spT = ro ? bmShare[ro - 1] : 0.0f; }   // (RAISED: its share)
         for (int i = 0; i < n; ++i) {
             if (spT > 0 || spareG > 0) { spareG += (spT - spareG) * spK; if (spareG < 1e-4f && spT == 0) spareG = 0; }
             float b = duckG + (1.0f - duckG) * spareG;
@@ -848,6 +852,7 @@ private:
     bool chsNow = false;
     bool kbCut = false;
     float kbG = 1.0f, spareG = 0.0f;
+    float bmShare[3] = {0, 0, 0};   // BREAK MIX's kick, snare, hat as heard, dB / 12 from 0 to 1 (D SPARE RAISED)
     bool kilNow = false, kkNow = false, kdNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1, dblAt = -1;   // (dblAt: DOUBLE's half step, of 16th dblK)

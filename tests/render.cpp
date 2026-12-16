@@ -740,17 +740,30 @@ int main(int argc, char** argv) {
         CHECK(same == 32 && diff > 8, "CHAOS isn't the same every loop, or EVOLVE changes nothing");
         // the DUCK's SPARE: a kick on every step, the duck deep; SNARE spared: the snare slices whole, the hats ducked
         chp = ChaosParams();   // (CHAOS off again)
-        auto duckRun = [&](int sp, std::vector<float>& o) {
-            mixSet = [sp](MixParams& m) { m.duck = 0.9f; m.duckRelMs = 200; m.duckSpare = sp; m.kick = 0; };
+        auto duckRun = [&](int sp, std::vector<float>& o, int bmAct = BM_OFF) {
+            mixSet = [sp, bmAct](MixParams& m) {
+                m.duck = 0.9f; m.duckRelMs = 200; m.duckSpare = sp; m.kick = 0;
+                m.bmActive = bmAct; m.bmSnare = 12; m.bmHat = 6; m.bmKick = 0;
+            };
             runLive(loop, 0, 0, 0, o, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
             mixSet = nullptr;
         };
         duckRun(DS_OFF, x);
-        float o6 = where(x, 6.5) / 6.5f, o5 = where(x, 5.5) / 5.5f;
+        float o6 = where(x, 6.5) / 6.5f, o5 = where(x, 5.5) / 5.5f, o4 = where(x, 4.5) / 4.5f;
         duckRun(DS_SNARE, x);
         float s6 = where(x, 6.5) / 6.5f, s5 = where(x, 5.5) / 5.5f;
         std::printf("DUCK SPARE: off, a snare slice at %.2f, a hat at %.2f; SNARE spared, the snare at %.2f, the hat at %.2f\n", o6, o5, s6, s5);
         CHECK(o6 < 0.6f && o5 < 0.6f && s6 > 0.97f && s5 < 0.6f, "the DUCK's SPARE");
+        // RAISED (the FM-1's): each role spared as far as BREAK MIX raises it, its dB / 12: the snare at +12 whole, the
+        // hat at +6 half, the kick at 0 dB ducked as OFF; BREAK MIX not heard: as OFF
+        duckRun(DS_RAISED, x, BM_ALWAYS);
+        float r6 = where(x, 6.5) / 6.5f / bmGain(12), r5 = where(x, 5.5) / 5.5f / bmGain(6), r4 = where(x, 4.5) / 4.5f;
+        duckRun(DS_RAISED, x, BM_OFF);
+        float n6 = where(x, 6.5) / 6.5f, n5 = where(x, 5.5) / 5.5f;
+        std::printf("DUCK SPARE RAISED: the snare (+12) at %.2f, the hat (+6) at %.2f (half spared %.2f), the kick (0 dB) at %.2f"
+                    " (off %.2f); BREAK MIX off, the snare at %.2f, the hat at %.2f\n", r6, r5, (1 + o5) / 2, r4, o4, n6, n5);
+        CHECK(r6 > 0.97f && std::fabs(r5 - (1 + o5) / 2) < 0.08f && std::fabs(r4 - o4) < 0.02f && std::fabs(n6 - o6) < 0.02f &&
+              std::fabs(n5 - o5) < 0.02f, "the DUCK's SPARE RAISED");
         rb.roles.fill(0);
     }
 

@@ -9,6 +9,9 @@
 - **KIL mutes the kicks, the drums or both**: KIL's right-click menu, IT MUTES: THE KICKS (as before), THE DRUMS (the
   snare, hat and clap) or ALL (the FM-1's KIL MUTES). Its FX slot link follows KIL whatever it mutes; BREAK MIX's KICK
   PLAYS and KICK KILLED follow the kicks alone.
+- **The DUCK's SPARE: RAISED**: a fifth choice, as the FM-1's: each of the break's kicks, snares and hats is let
+  through the duck as far as BREAK MIX raises it (+12 dB: whole, +6 dB: half way, 0 dB or lower: ducked). With BREAK
+  MIX not heard, RAISED ducks everything, as OFF.
 
 ## 0.1.2 (15 December 2026)
 

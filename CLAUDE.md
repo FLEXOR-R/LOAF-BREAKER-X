@@ -127,7 +127,11 @@ armed to the drop. lbx_render: armed at 18, the rolls on slice 0, the GAP silent
 The DUCK's SPARE (7 Dec 2026, the FM-1's D SPARE): MixParams.duckSpare (DS_OFF SNARE HAT BOTH); Breaks.h Voice.roles
 (the slice's own, R_*), `rolesSounding`; the mix loop's duck gain b = duckG + (1 - duckG) x spareG, spareG following the
 slice sounding (bp's) 5 ms each way. Parameter duck_spare, the DUCK window's SPARE selector. lbx_render: a kick on every
-step, SNARE spared: the snares whole, the hats ducked.
+step, SNARE spared: the snares whole, the hats ducked. RAISED (16 Dec 2026, the FM-1's fifth, its rg_pr): DS_RAISED, each
+role spared as far as BREAK MIX raises it, its dB / 12 (0 .. 1; `bmShare[3]`, worked out with the BREAK MIX gains, 0
+while BREAK MIX isn't heard), the slice sounding's BREAK MIX role (`roleSounding`, Voice.role: 0 when ON KICK / ON 5+13
+leave it out). lbx_render: snare +12 whole, hat +6 half spared, kick 0 dB as OFF, BREAK MIX OFF as OFF. duck_spare's
+fifth choice: an older project keeps its index; a DAW's automation of it (normalised) shifts.
 
 Each pattern its break (7 Dec 2026): Pattern.brkA (0 the selector's); Engine.h `patA[16]` / `patB[16]` (the processor,
 each block, from the audio thread's patterns through `slots`), `chooseBreak` each block and as a pattern comes in (its

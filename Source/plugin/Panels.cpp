@@ -1714,10 +1714,10 @@ Box* gainBox(Processor& p, GainCurve::What what, int w, int h) {
         on->step = [&p](int d, bool) { pnl::set(p, "x_on", (float)(((int)pnl::get(p, "x_on") + d + 4) % 4)); };
     } else if (what == GainCurve::DUCK) {
         knobRow(*b, p, {{"duck", "DEPTH", false}, {"duck_rel", "RELEASE", false}}, th::accent, *ks);
-        on = b->add(new Selector());   // SPARE: the break's snares and / or hats left whole by the duck
-        on->label = "SPARE"; on->labelW = 46;
-        on->text = [&p] { static const char* N[4] = {"OFF", "SNARES", "HATS", "SNARES + HATS"}; return String(N[jlimit(0, 3, (int)pnl::get(p, "duck_spare"))]); };
-        on->step = [&p](int d, bool) { pnl::set(p, "duck_spare", (float)(((int)pnl::get(p, "duck_spare") + d + 4) % 4)); };
+        on = b->add(new Selector());   // SPARE: the break's snares and / or hats left whole by the duck; RAISED: each role
+        on->label = "SPARE"; on->labelW = 46;   // as far as BREAK MIX raises it
+        on->text = [&p] { static const char* N[lbx::DS_N] = {"OFF", "SNARES", "HATS", "SNARES + HATS", "RAISED"}; return String(N[jlimit(0, lbx::DS_N - 1, (int)pnl::get(p, "duck_spare"))]); };
+        on->step = [&p](int d, bool) { pnl::set(p, "duck_spare", (float)(((int)pnl::get(p, "duck_spare") + d + lbx::DS_N) % lbx::DS_N)); };
     }
     else {
         knobRow(*b, p, {{"b_filter", "FILTER", true}, {"b_reso", "RESO", false}}, th::accent, *ks);
