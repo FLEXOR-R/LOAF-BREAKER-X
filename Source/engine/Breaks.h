@@ -4,7 +4,7 @@
 // break stays on the beat whatever the tempo), forwards or reversed, pitched, its speed ramped (TAPE, RISE, DIVE) or
 // gated (CUT). The voice playing fades out over 3 ms at every new slice while the new one fades in over 1, so a cut
 // never clicks; a start never takes a voice still sounding (several starts within 3 ms: MIDI ONLY's notes together, a
-// key right after a step, a ratchet at the top of the tempo), and a fade begins from the level the voice has. Read through a windowed sinc whose
+// key right after a step, an x8 ratchet in DOUBLE past 312 BPM), and a fade begins from the level the voice has. Read through a windowed sinc whose
 // cutoff follows the speed (Resample.h): sped up or pitched up, nothing folds back. KEEP PITCH: the slices at their own
 // speed whatever the tempo (each still starts on its step), so a break plays at 230 BPM without going up.
 #pragma once

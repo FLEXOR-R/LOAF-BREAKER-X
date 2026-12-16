@@ -3,8 +3,8 @@
 ## 0.1.3 (coming)
 
 - **No more clicks when slices start close together**: a new slice never takes a voice still fading out (notes played
-  together in MIDI ONLY, a key pressed right after a step, a ratchet at a fast tempo) and a fade starts from the level
-  the slice has, even if it is still fading in (the FM-1's rolls fix of 16 December 2026). Everything else sounds
+  together in MIDI ONLY, a key pressed right after a step, an x8 ratchet in DOUBLE past 312 BPM) and a fade starts from
+  the level the slice has, even if it is still fading in (the FM-1's rolls fix of 15 December 2026). Everything else sounds
   sample for sample as before.
 - **KIL mutes the kicks, the drums or both**: KIL's right-click menu, IT MUTES: THE KICKS (as before), THE DRUMS (the
   snare, hat and clap) or ALL (the FM-1's KIL MUTES). Its FX slot link follows KIL whatever it mutes; BREAK MIX's KICK

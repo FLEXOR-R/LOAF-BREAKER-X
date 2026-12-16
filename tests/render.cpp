@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
         }
         CHECK(bad == 0, "steps off the host's grid: %d of 19", bad);
     }
-    // a new slice never cuts one still sounding (the FM-1's rolls fix of 16 Dec 2026): on a break whose slices are each a
+    // a new slice never cuts one still sounding (the FM-1's rolls fix of 15 Dec 2026): on a break whose slices are each a
     // level of their own (0.05 + 0.01 a slice), three starts at the same sample (MIDI ONLY's notes together), one 0.5 ms
     // after another (its fade-in not done), one 1 ms after a stop (its fade-out under way): the sum moves no faster than
     // the fades themselves (at most 0.14 / 48 a sample here), never a step (0.03 to 0.08 before)
