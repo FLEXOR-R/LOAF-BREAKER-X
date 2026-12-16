@@ -1112,13 +1112,14 @@ void Main::padMenu(int i) {
     if (fn == lbx::PF_R8 || fn == lbx::PF_R16 || fn == lbx::PF_R32) choice("THE ROLLS START", "r_start", 1100, {"ON THE NEXT 16TH", "AT ONCE", "ON THE NEXT 8TH", "ON THE NEXT BEAT"});
     if (fn == lbx::PF_KBR) choice("KILL BREAK", "kbr_mode", 1200, {"CUT", "FADE (A QUARTER BAR)"});
     if (fn == lbx::PF_KIL) {
+        choice("IT MUTES", "kil_what", 1500, {"THE KICKS", "THE DRUMS (SNARE, HAT, CLAP)", "ALL (KICKS AND DRUMS)"});
         choice("LINK TO AN FX SLOT", "kil_link", 1300, {"OFF", "FX 1", "FX 2", "FX 3", "FX 4"});
         choice("THE LINKED SLOT", "kil_lmode", 1400, {"OFF WHILE THE KICKS ARE KILLED", "ON ONLY WHILE THEY ARE"});
     }
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(pads[i]), [this, i](int r) {
         auto setP = [this](const char* id, int v) { if (auto* q = proc.params.getParameter(id)) q->setValueNotifyingHost(q->convertTo0to1((float)v)); };
-        if (r >= 1100 && r < 1500) {
-            static const char* IDS[4] = {"r_start", "kbr_mode", "kil_link", "kil_lmode"};
+        if (r >= 1100 && r < 1600) {
+            static const char* IDS[5] = {"r_start", "kbr_mode", "kil_link", "kil_lmode", "kil_what"};
             setP(IDS[r / 100 - 11], r % 100);
             return;
         }

@@ -87,8 +87,11 @@ plays, a right click Main::padMenu. The FILTER window draws DRUM FLT's curve too
 The keys' settings (7 Dec 2026, the FM-1's held keys' knobs): MixParams rollStart (RS_GRID the step after, RS_NOW
 from `pos` at the press, RS_8TH / RS_BEAT: armed, the break holding, until ps % 2 / % 4), kbrMode (KB_CUT: brk.stop at
 the press and the steps silent, `kbCut`; KB_FADE: `kbG` down over a quarter bar, the break running on, back in 5 ms),
-kilLink 1..4 / kilLinkMode (FxUnit::setGate: the slot faded over 10 ms, off while the kicks are killed or on only
-then). Parameters r_start kbr_mode kil_link kil_lmode; the key's right-click menu shows those of its function.
+kilLink 1..4 / kilLinkMode (FxUnit::setGate: the slot faded over 10 ms, off while KIL holds or on only then, `kilNow`
+whatever it mutes, as the firmware's kil_link_now), kilWhat (16 Dec 2026, the FM-1's KIL MUTES: KW_KICKS as before,
+KW_DRUMS the snare hat clap, KW_ALL both; `kkNow` the kicks out (BREAK MIX's KICK PLAYS / KICK KILLED and ON KICK read
+it), `kdNow` the drums' new hits dropped in drumHit, the sequencer's, MIDI's, the ratchets'). Parameters r_start
+kbr_mode kil_link kil_lmode kil_what; the key's right-click menu shows those of its function.
 
 The ARP's effects as keys (7 Dec 2026): PF_RISE .. PF_BOOM, Arp.h `ArpBank` on the break (render, before DUB): RISE a
 highpass 20 Hz - 2 kHz over the bar held and back over a quarter bar let go (the FM-1's RETURN), DIVE a lowpass 20 kHz

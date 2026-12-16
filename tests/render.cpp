@@ -648,6 +648,37 @@ int main(int argc, char** argv) {
         int k0 = kicks(0), kx2 = kicks(pfBit(PF_X2)), kx4 = kicks(pfBit(PF_X4)), ktri = kicks(pfBit(PF_TRI)), kkil = kicks(pfBit(PF_KIL));
         std::printf("kicks in 2 bars: %d, X2 %d, X4 %d, TRI %d, KIL %d\n", k0, kx2, kx4, ktri, kkil);
         CHECK(k0 == 2 && kx2 == 4 && kx4 == 32 && ktri == 24 && kkil == 0, "the kick keys miscount");
+        // KIL MUTES (the FM-1's): KICKS the kicks alone (as ever), DRUMS the snare hat clap alone, ALL both; measured on the
+        // kick's and the drums' own outputs, KIL held over the whole pattern
+        {
+            auto outs = [&](int what, bool held, double& ek, double& ed) {
+                auto g = std::make_unique<Engine>(); g->prepare(fs, 256);
+                Pattern p; for (int l = 0; l < L_N; ++l) p.len[l] = 16;
+                lane(p, L_BREAK, "________________"); lane(p, L_KICK, "x...x...x...x...");
+                lane(p, L_SNARE, "....x.......x..."); lane(p, L_HAT, "..x...x...x...x."); lane(p, L_CLAP, "............x...");
+                g->queue.push(0, p); g->wantBreak.store(&rb); g->setKick(dry);
+                MixParams m = quiet; m.kilWhat = what; g->setMix(m);
+                Transport t = h120;
+                std::vector<float> st[6];
+                ek = ed = 0;
+                for (int b = 0; b < (int)(p16 * 16 / 256); ++b) {
+                    g->liveUi.store(held ? pfBit(PF_KIL) : 0u);
+                    float l[256], r[256];
+                    for (auto& v : st) v.assign(256, 0.0f);
+                    float* sp[6] = {st[0].data(), st[1].data(), st[2].data(), st[3].data(), st[4].data(), st[5].data()};
+                    g->process(l, r, 256, t, sp);
+                    for (int i = 0; i < 256; ++i) { ek += (double)st[0][(size_t)i] * st[0][(size_t)i]; ed += (double)st[2][(size_t)i] * st[2][(size_t)i]; }
+                    t.ppq += 256 * 120.0 / 60.0 / fs;
+                }
+            };
+            double k0e, d0e, kk, dk, kd, dd, ka, da;
+            outs(KW_KICKS, false, k0e, d0e); outs(KW_KICKS, true, kk, dk); outs(KW_DRUMS, true, kd, dd); outs(KW_ALL, true, ka, da);
+            std::printf("KIL MUTES (energy of the kick, the drums against without KIL): KICKS %.3f %.3f, DRUMS %.3f %.3f, ALL %.3f %.3f\n",
+                        kk / k0e, dk / d0e, kd / k0e, dd / d0e, ka / k0e, da / d0e);
+            CHECK(k0e > 0 && d0e > 0 && kk < k0e * 1e-4 && std::fabs(dk / d0e - 1) < 1e-6, "KIL MUTES KICKS isn't the kicks alone");
+            CHECK(dd < d0e * 1e-4 && std::fabs(kd / k0e - 1) < 1e-6, "KIL MUTES DRUMS isn't the drums alone");
+            CHECK(ka < k0e * 1e-4 && da < d0e * 1e-4, "KIL MUTES ALL left something");
+        }
 
         // CHAOS on the ramp with roles (a kick every 4th slice, a snare 2 after, hats between): every step another slice of
         // its own role, as chaosAt says; TARGET SNARES the snares alone; the CHS key; the rolls; the same every loop

@@ -172,6 +172,7 @@ AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kbr_mode", 1}, "Kill Break Mode", StringArray{"CUT", "FADE"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kil_link", 1}, "Kill Kick Link", StringArray{"OFF", "FX 1", "FX 2", "FX 3", "FX 4"}, 0));
     v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kil_lmode", 1}, "Kill Kick Link Mode", StringArray{"OFF WHILE KILLED", "ON WHILE KILLED"}, 0));
+    v.push_back(std::make_unique<AudioParameterChoice>(ParameterID{"kil_what", 1}, "Kill Mutes", StringArray{"KICKS", "DRUMS", "ALL"}, 0));
     // CHAOS: the break varied, the same every loop
     pct("c_amt", "Chaos Amount", 0.0f);
     pct("c_rev", "Chaos Reverse", 0.3f);
@@ -231,7 +232,7 @@ Processor::Processor()
                     "k_mbl", "k_mbm", "k_mbh", "k_mbsplit", "k_wtab", "k_wpos", "k_wscan", "k_grit", "k_gritms", "k_grithz", "k_syn", "k_synms", "k_syntone",
                     "k_synshape", "k_synoct", "duck_rel", "bm_kick", "bm_snare", "bm_hat", "bm_active", "b_reso", "x_amt", "x_len", "x_ret", "x_on",
                     "c_amt", "c_rev", "c_rolls", "c_seed", "c_evolve", "c_target", "c_where", "c_mode",
-                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len", "fm1", "b_time", "d_filter"})
+                    "r_start", "kbr_mode", "kil_link", "kil_lmode", "kil_what", "duck_spare", "bld_bars", "bld_style", "bld_drums", "bld_gap", "bld_after", "shr_move", "shr_every", "shr_len", "fm1", "b_time", "d_filter"})
         more[id] = g(id);
     for (int i = 1; i <= 4; ++i)
         for (auto sfx : {"_type", "_tgt", "_a", "_b", "_c", "_mix"}) { String id = "fx" + String(i) + sfx; more[id.toStdString()] = g(id.toRawUTF8()); }
@@ -380,6 +381,7 @@ void Processor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi) {
     m.shredMove = (int)mv("shr_move"); m.shredLen = (int)mv("shr_len");
     m.breakTime = (int)mv("b_time"); m.drumFilter = mv("d_filter");
     m.rollStart = (int)mv("r_start"); m.kbrMode = (int)mv("kbr_mode"); m.kilLink = (int)mv("kil_link"); m.kilLinkMode = (int)mv("kil_lmode");
+    m.kilWhat = (int)mv("kil_what");
     static const char* FXID[4][6] = {{"fx1_type", "fx1_tgt", "fx1_a", "fx1_b", "fx1_c", "fx1_mix"}, {"fx2_type", "fx2_tgt", "fx2_a", "fx2_b", "fx2_c", "fx2_mix"},
                                      {"fx3_type", "fx3_tgt", "fx3_a", "fx3_b", "fx3_c", "fx3_mix"}, {"fx4_type", "fx4_tgt", "fx4_a", "fx4_b", "fx4_c", "fx4_mix"}};
     for (int i = 0; i < 4; ++i) {

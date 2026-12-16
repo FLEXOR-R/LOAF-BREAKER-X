@@ -140,7 +140,9 @@ struct MixParams {
     int kbrMode = 0;
     int kilLink = 0;       // 0 OFF, 1..4 the slot
     int kilLinkMode = 0;   // 0 the slot off while the kicks are killed, 1 on only then
+    int kilWhat = 0;       // KW_*: what KIL mutes (the FM-1's KIL MUTES)
 };
+enum KilWhat { KW_KICKS, KW_DRUMS, KW_ALL, KW_N };   // the kicks, the drums (snare hat clap), both
 enum RollStart { RS_GRID, RS_NOW, RS_8TH, RS_BEAT, RS_N };
 enum DuckSpare { DS_OFF, DS_SNARE, DS_HAT, DS_BOTH, DS_N };
 enum BuildStyle { BS_BOTH, BS_ROLLS, BS_RISE, BS_N };
@@ -344,7 +346,7 @@ public:
         bool kSt = false, anyMix = false;
         for (int s = 0; s < 4; ++s) {
             fxu[s].set(mix.fx[s], bpm);
-            fxu[s].setGate(mix.kilLink == s + 1 ? ((mix.kilLinkMode == 0) == kkNow ? 0.0f : 1.0f) : 1.0f);   // KIL's LINK
+            fxu[s].setGate(mix.kilLink == s + 1 ? ((mix.kilLinkMode == 0) == kilNow ? 0.0f : 1.0f) : 1.0f);   // KIL's LINK (held, whatever it mutes)
             if (!fxu[s].active()) continue;
             switch (mix.fx[s].target) {
             case FT_BREAK: fxu[s].run(bufL.data(), bufR.data(), n); break;
@@ -412,7 +414,7 @@ private:
     }
     void drumHit(int d, float vel, bool open, float pitch) {
         if (d == 0) { if (!kkNow) { kick.trigger(vel, pitch); duckG = 1.0f - 0.9f * mix.duck; crossKick(); } }
-        else if (d >= 1 && d <= 3) {
+        else if (d >= 1 && d <= 3 && !kdNow) {   // (KIL on DRUMS or ALL: no new hit, what rings rings on)
             drum[d - 1].trigger(vel, open, pitch);
             if ((d == 1 && (mix.crossOn == 1 || mix.crossOn == 2)) || mix.crossOn == 3) crossSnare();
         }
@@ -782,7 +784,9 @@ private:
             rollSlice = sd >= 0 ? sd : (int)std::floor(pos) % std::max(1, b ? b->slices() : 32);
             rollAt = pos;
         }
-        kkNow = killKick.load() || has(PF_KIL);
+        kilNow = killKick.load() || has(PF_KIL);   // KIL held or latched; its MUTES say what goes
+        kkNow = kilNow && mix.kilWhat != KW_DRUMS;
+        kdNow = kilNow && mix.kilWhat != KW_KICKS;
         kbNow = killBreak.load() || has(PF_KBR);
         bool wasCut = kbCut;
         kbCut = kbNow && mix.kbrMode == KB_CUT;
@@ -844,7 +848,7 @@ private:
     bool chsNow = false;
     bool kbCut = false;
     float kbG = 1.0f, spareG = 0.0f;
-    bool kkNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
+    bool kilNow = false, kkNow = false, kdNow = false, kbNow = false, revNow = false, gatNow = false, dubNow = false, rndNow = false, bmxNow = false;
     bool x2Now = false, x4Now = false, triNow = false, halfNow = false, vnlNow = false, frzNow = false;
     double frzAt = -1, frzPos = 0, triAt = -1, dblAt = -1;   // (dblAt: DOUBLE's half step, of 16th dblK)
     long dblK = 0;

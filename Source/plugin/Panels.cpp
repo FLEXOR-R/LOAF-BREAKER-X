@@ -1072,8 +1072,10 @@ void drawPadFn(Graphics& g, Rectangle<float> r, int fn, Processor& p, bool on) {
         g.setColour(c);
         for (double t : hits) g.fillEllipse(a.getX() + a.getWidth() * (float)(t / 16) - 3, a.getCentreY() - 6, 9, 12);
         if (fn == PF_KIL) {
+            static const char* OUT[KW_N] = {"THE KICKS OUT", "THE DRUMS OUT", "KICKS + DRUMS OUT"};
+            int w = jlimit(0, KW_N - 1, (int)pnl::get(p, "kil_what"));
             g.setColour(th::kick.withAlpha(0.5f)); g.drawLine(a.getX(), a.getBottom(), a.getRight(), a.getY(), 3);
-            g.setColour(th::ink); g.drawText("THE KICKS OUT", a.toNearestInt().removeFromTop(18), Justification::centred, false);
+            g.setColour(th::ink); g.drawText(OUT[w], a.toNearestInt().removeFromTop(18), Justification::centred, false);
         }
         break;
     }
@@ -1175,7 +1177,7 @@ int64 KeysView::signature() {
     int64 h = (int64)proc.engine.liveNow.load() * 31;
     for (int i = 0; i < Processor::kPads; ++i) h = h * 37 + proc.padFn[i].load() * 2 + (proc.padLatch[i] ? 1 : 0);
     for (int a2 = 0; a2 < lbx::AX_N; ++a2) h = h * 7 + (int64)(proc.engine.arpSweep[a2].load() * 200);
-    return h + sig(proc, {"kbr_mode", "bm_kick", "bm_snare", "bm_hat", "c_amt", "c_seed", "shr_move", "shr_len", "r_start"}) + down;
+    return h + sig(proc, {"kbr_mode", "kil_what", "bm_kick", "bm_snare", "bm_hat", "c_amt", "c_seed", "shr_move", "shr_len", "r_start"}) + down;
 }
 void KeysView::paint(Graphics& g) {
     uint32_t live = proc.engine.liveNow.load();
@@ -1447,7 +1449,7 @@ int chaosPrint(Processor& p, int pi) {
 
 int64 BreakMixView::signature() {
     return sig(proc, {"bm_kick", "bm_snare", "bm_hat", "bm_active", "b_index"}) + (int64)(pointer_sized_int)proc.breakShown() +
-           (proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL)) ? 7 : 0);
+           (proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL)) ? 7 : 0) + (int64)pnl::get(proc, "kil_what") * 11;
 }
 void BreakMixView::paint(Graphics& g) {
     auto r = getLocalBounds().toFloat();
@@ -1466,7 +1468,8 @@ void BreakMixView::paint(Graphics& g) {
         }
     }
     int act = (int)pnl::get(proc, "bm_active");
-    bool kk = proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL));
+    bool kk = (proc.engine.killKick.load() || (proc.engine.liveNow.load() & lbx::pfBit(lbx::PF_KIL))) &&
+              (int)pnl::get(proc, "kil_what") != lbx::KW_DRUMS;   // (KIL on the drums alone: the kicks play)
     bool on = act == lbx::BM_ALWAYS || act == lbx::BM_ON_KICK || ((act == lbx::BM_WITH_KICK || act == lbx::BM_ON_5_13) && !kk) || (act == lbx::BM_NO_KICK && kk);
     float gk = on ? lbx::bmGain(pnl::get(proc, "bm_kick")) : 1, gs = on ? lbx::bmGain(pnl::get(proc, "bm_snare")) : 1, gh = on ? lbx::bmGain(pnl::get(proc, "bm_hat")) : 1;
     int ns = b->slices();
