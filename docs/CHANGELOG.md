@@ -1,5 +1,10 @@
 # LOAF BREAKER X (VST-X): changelog
 
+## 0.1.4 (not out yet)
+
+- **The kick preset FLEXOR 12 is gone**: it was FLEXOR's own kick. A new project starts on GABBER; the other presets are
+  as before. Your saved projects and presets keep the kick they had: each holds its own settings.
+
 ## 0.1.3 (16 December 2026)
 
 - **No more clicks when slices start close together**: a new slice never takes a voice still fading out (notes played

@@ -60,7 +60,9 @@ DIRTY CHOP as buttons; DRIVE ENV), HARMONICS (HarmBars dragged), SAMPLE LAYER, O
 DISTORTION (the six types as buttons), SUB SPLIT, KICK EQ. Kick.h: TailMode (CLEAN crossfades to the body's sine at
 the level the distorted one had, `cleanScale`; DIRTY the drive 0.35x rising to 3x by TAIL AT; CHOP (1-x)^2 over 35 ms),
 DRIVE ENV (1 + depth x 3 e^(-t/time)), harm[4] the body's 2nd-5th; all off: the code before, untouched (`shaped`,
-`harmOn`). FLEXOR 12 and TERROR: CLEAN tails (his kick 12's, the FM-1's TERROR); GABBER a DRIVE ENV; DOOM DIRTY. The main KICK panel: nine knobs, the kick small, LEVEL, PRE EQ DISTO SUB KICK EQ, EDIT KICK; MIX: DUCK CROSS
+`harmOn`). TERROR: a CLEAN tail (the FM-1's); GABBER a DRIVE ENV; DOOM DIRTY. No kick of FLEXOR's own among the presets (25 Dec 2026: "Il ne faut pas que mes
+kicks soient dans les versions publiques ce sont mes kicks"): FLEXOR 12, the first preset and a new project's kick up to 0.1.3, is out in 0.1.4; a new project starts on
+GABBER (`kickPresets()[0]`, where the parameters take their defaults). The main KICK panel: nine knobs, the kick small, LEVEL, PRE EQ DISTO SUB KICK EQ, EDIT KICK; MIX: DUCK CROSS
 FILTER; a drum's name its window. lbx_snap opens each; lbx_shots draws each (08_panel_*).
 
 BREAK MIX (the firmware's, 7 Dec 2026): Breaks.h a voice takes its slice's role at play (S, then K, then H), its level

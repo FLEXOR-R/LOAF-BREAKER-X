@@ -1,6 +1,5 @@
-// LOAF BREAKER X: what a new instance starts with. The kicks as the FM-1's are heard (TERROR, SPINE, 909, GABBER, and
-// FLEXOR 12: FLEXOR's live kick, everything moderate so DRIVE, DISTO, PRE EQ and SUB SPLIT stack in any order), and
-// eight patterns to play over at once.
+// LOAF BREAKER X: what a new instance starts with. The kicks as the FM-1's are heard (GABBER first: a new
+// project's; TERROR, SPINE, 909 ..; none of FLEXOR's own: theirs stay theirs, 25 Dec 2026), and eight patterns to play over at once.
 #pragma once
 #include "Engine.h"
 #include <cstdio>
@@ -45,31 +44,26 @@ inline const KickPreset* kickPresets(int& n) {
         p.eqLow = eqL; p.eqMid = eqM; p.eqHigh = eqH; p.eqMidHz = midHz; p.level = level;
         return p;
     };
-    static KickPreset P[8];
+    static KickPreset P[7];
     static bool made = false;
     if (!made) {
         made = true;
-        // FLEXOR 12 (his notes): a wide low boost and a narrow resonant mid into a moderate drive; the KICK EQ lifting
-        // low, mid (1.7 kHz) and high a few dB
-        KickParams f12 = K(42, 20, 170, 1300, 0.25f, 0.45f, 0.25f, 0.16f, DT_RECT, 0.55f, 40, 6, 5, 2, 340, 0.8f);
-        f12.eqLowQ = 0.2f; f12.eqMidQ = 8.0f; f12.postLow = 3; f12.postMid = 2; f12.postMidHz = 1700; f12.postHigh = 2;
-        f12.tailMode = TM_CLEAN; f12.tailAtMs = 250;   // his long CLEAN tail
-        P[0] = {"FLEXOR 12", f12};
+        // the first is the kick a new project starts on (PluginProcessor.cpp's parameters)
+        KickParams gab = K(50, 36, 55, 600, 0.45f, 0.6f, 0.7f, 0.6f, DT_TANH, 0.65f, 0, 2, 4, 1, 500, 0.78f);
+        gab.denvDepth = 0.4f; gab.denvMs = 60;   // the hit harder
+        P[0] = {"GABBER", gab};
         KickParams ter = K(44, 30, 90, 1100, 0.35f, 0.5f, 0.55f, 0.45f, DT_RECT, 0.6f, 45, 4, 3, 0, 380, 0.8f);
         ter.tailMode = TM_CLEAN; ter.tailAtMs = 300;   // (the FM-1's TERROR: TAIL MODE CLEAN)
         P[1] = {"TERROR", ter};
         P[2] = {"SPINE", K(46, 34, 70, 900, 0.4f, 0.55f, 0.6f, 0.5f, DT_RECT, 0.5f, 0, 3, 2, 0, 400, 0.8f)};
-        KickParams gab = K(50, 36, 55, 600, 0.45f, 0.6f, 0.7f, 0.6f, DT_TANH, 0.65f, 0, 2, 4, 1, 500, 0.78f);
-        gab.denvDepth = 0.4f; gab.denvMs = 60;   // the hit harder
-        P[3] = {"GABBER", gab};
-        P[4] = {"909", K(50, 24, 40, 450, 0.5f, 0.5f, 0.05f, 0.05f, DT_TANH, 0.8f, 0, 0, 0, 0, 400, 0.85f)};
-        P[5] = {"ROTTERDAM", K(48, 40, 50, 800, 0.35f, 0.65f, 0.8f, 0.7f, DT_CLIP, 0.55f, 0, 3, 3, 0, 450, 0.75f)};
-        P[6] = {"FOLD", K(44, 30, 80, 1000, 0.3f, 0.5f, 0.5f, 0.55f, DT_FOLD, 0.5f, 45, 2, 4, 0, 360, 0.78f)};
+        P[3] = {"909", K(50, 24, 40, 450, 0.5f, 0.5f, 0.05f, 0.05f, DT_TANH, 0.8f, 0, 0, 0, 0, 400, 0.85f)};
+        P[4] = {"ROTTERDAM", K(48, 40, 50, 800, 0.35f, 0.65f, 0.8f, 0.7f, DT_CLIP, 0.55f, 0, 3, 3, 0, 450, 0.75f)};
+        P[5] = {"FOLD", K(44, 30, 80, 1000, 0.3f, 0.5f, 0.5f, 0.55f, DT_FOLD, 0.5f, 45, 2, 4, 0, 360, 0.78f)};
         KickParams doom = K(38, 18, 200, 2200, 0.15f, 0.35f, 0.4f, 0.3f, DT_TUBE, 0.4f, 40, 5, 2, -2, 300, 0.82f);
         doom.tailMode = TM_DIRTY; doom.tailAtMs = 900; doom.harm[0] = 0.25f;   // a tail that grows dirtier
-        P[7] = {"DOOM", doom};
+        P[6] = {"DOOM", doom};
     }
-    n = 8;
+    n = 7;
     return P;
 }
 

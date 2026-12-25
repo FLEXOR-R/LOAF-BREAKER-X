@@ -12,7 +12,7 @@ sound and look, rebuilt for a computer: no FM-1 inside, nothing to connect.
 
 - **The kick** runs at four times the host's rate, and every distortion (CLIP, TANH, FOLD, RECT, TUBE, CRUSH) is
   anti-aliased on top of that (ADAA): pushed to the maximum, what folds back stays 84-91 dB down in what you hear. PRE EQ into the distortion,
-  SUB SPLIT to keep the lows clean, the kicks as the FM-1's (FLEXOR 12, TERROR, SPINE, GABBER ...), your own kick
+  SUB SPLIT to keep the lows clean, the kicks as the FM-1's (GABBER, TERROR, SPINE, 909 ...), your own kick
   sample as a layer through it all.
 - **One click from a curve**: small buttons open floating windows (PRE EQ, KICK EQ, DISTO, SUB SPLIT, CROSS, DUCK,
   FILTER, each drum), each showing what it changes as a curve whose points you drag; EDIT KICK opens the whole kick:
